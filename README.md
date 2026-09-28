@@ -1,6 +1,6 @@
-# Whisper API server
+# STT API server
 
-A local, OpenAI-compatible speech recognition API service using the Whisper model. This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI Whisper API.
+A local, OpenAI-compatible speech recognition API service with pluggable ASR backends (Whisper, GigaAM). This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI audio transcription API.
 
 ![Client Interface](client.png)
 
@@ -30,8 +30,8 @@ A local, OpenAI-compatible speech recognition API service using the Whisper mode
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/kreolsky/whisper-api-server.git
-cd whisper-api-server
+git clone https://github.com/kreolsky/stt-api-server.git
+cd stt-api-server
 ```
 
 2. Run the server script with the update flag to create and set up the conda environment:

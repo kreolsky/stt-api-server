@@ -1,4 +1,4 @@
-"""Тестовый набор для nnp-whisper-api-server."""
+"""Тестовый набор для stt-api-server."""
 
 import json
 import os

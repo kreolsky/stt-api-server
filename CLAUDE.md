@@ -1,4 +1,4 @@
-# Whisper API Server -- Project Bible
+# STT API Server -- Project Bible
 
 Local, OpenAI-compatible speech recognition API service. Supports multiple ASR backends (Whisper, GigaAM) behind one registry, multiple audio input methods (file upload, URL, base64, local path), hardware acceleration (CUDA/MPS/CPU), audio preprocessing pipeline, and async transcription.
 

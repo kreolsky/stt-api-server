@@ -7,7 +7,7 @@ description: >
   Do NOT use for: local development, testing, or unrelated server tasks.
 ---
 
-# deploy: Деплой Whisper API на сервер Orange
+# deploy: Деплой STT API на сервер Orange
 
 ## Инфраструктура (актуальное состояние)
 
