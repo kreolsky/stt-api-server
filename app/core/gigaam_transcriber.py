@@ -1,5 +1,5 @@
 """
-Модуль gigaam_transcriber.py — транскрайбер на основе GigaAM-v3.
+Модуль gigaam_transcriber.py — транскрайбер на основе GigaAM (v4 / Multilingual-v2).
 GigaAM самостоятельно обрабатывает аудио через ffmpeg, AudioProcessor не используется.
 """
 
@@ -17,9 +17,9 @@ from .registry import register_model
 
 logger = logging.getLogger('app.gigaam_transcriber')
 
-# Модульный флаг: VAD-пайплайн (gigaam.vad_utils._PIPELINE) строится один раз.
-# См. _init_vad_pipeline и §4 плана multi-model.
-_vad_initialized = False
+# Голова dual-head моделей (v4_rnnt, multilingual_v2_rnnt) по умолчанию:
+# "e2e" — текст с пунктуацией и нормализацией, "raw" — сырой.
+_DEFAULT_HEAD = "e2e"
 
 
 @register_model("gigaam")
@@ -43,7 +43,8 @@ class GigaAMTranscriber:
         """
         self.config = config
         model_config = config.model
-        self.variant = model_config.get("variant", "v3_e2e_rnnt")
+        self.variant = model_config.get("variant", "v4_rnnt")
+        self.head = model_config.get("head", _DEFAULT_HEAD)
         self.return_timestamps = config.return_timestamps
         self._longform_threshold_s = config.longform_threshold_s
 
@@ -92,9 +93,21 @@ class GigaAMTranscriber:
             logger.error("Ошибка при загрузке модели GigaAM: %s", e)
             raise
 
-        segmentation_path = self.config.model.get("segmentation_model")
-        if segmentation_path:
-            self._init_vad_pipeline(segmentation_path)
+        # Встроенный VAD gigaam (с v4 pyannote не нужен). get_vad_model
+        # кэширует модель по устройству; прогреваем на загрузке, чтобы первый
+        # longform-запрос не платил за скачивание/инициализацию.
+        import gigaam.vad_utils as vad_utils
+        vad_utils.get_vad_model(self.device)
+        logger.info("VAD gigaam загружен (device=%s)", self.device)
+
+        self._is_dual = hasattr(self.model, "heads")
+        if self._is_dual and self.head not in self.model.heads:
+            raise RuntimeError(
+                f"У модели {self.variant} нет головы '{self.head}' "
+                f"(есть: {list(self.model.heads)})"
+            )
+        emb = getattr(self.model, "language_embedding", None)
+        self._languages = set(emb.languages) if emb is not None else set()
 
     def _load_gigaam_model(self, gigaam):
         """Загружает gigaam-модель, явно фиксируя её на self.device.
@@ -123,55 +136,18 @@ class GigaAMTranscriber:
                 model = gigaam.load_model(self.variant)
             return model.to(self.device)
 
-    def _init_vad_pipeline(self, model_path: str) -> None:
-        """
-        Инициализация pyannote VAD-пайплайна из локального пути к модели.
+    def _pick_head(self, result):
+        """Dual-head модели возвращают {head: result}; выбираем нужную голову."""
+        if isinstance(result, dict):
+            return result[self.head]
+        return result
 
-        Идемпотентна: модульный флаг _vad_initialized гарантирует, что пайплайн
-        строится один раз. Порядок loaded_models нагрузко-несущий — VAD живёт на
-        устройстве первой модели, которая его инициализирует (см. §4 плана).
-        Вторая модель пропускает инициализацию с debug-сообщением: VAD только
-        размечает границы сегментов, одного общего пайплайна хватает для всех
-        моделей.
-        """
-        global _vad_initialized
-        if _vad_initialized:
-            logger.debug(
-                "VAD-пайплайн уже инициализирован — пропуск (модель %s, device=%s)",
-                self.variant, self.device,
-            )
-            return
-
-        os.environ["PYANNOTE_METRICS_ENABLED"] = "0"
-
-        import gigaam.vad_utils as vad_utils
-        from pyannote.audio import Model
-        from pyannote.audio.pipelines import VoiceActivityDetection
-
-        logger.info(
-            "Загрузка модели сегментации из: %s (VAD на device=%s)",
-            model_path, self.device,
-        )
-        try:
-            model = Model.from_pretrained(model_path)
-            pipeline = VoiceActivityDetection(segmentation=model)
-            pipeline.instantiate({"min_duration_on": 0.0, "min_duration_off": 0.0})
-            # Опционально фиксируем pyannote на выбранном GPU; по умолчанию —
-            # устройство первой инициализирующей модели.
-            pipeline.to(self.device)
-            vad_utils._PIPELINE = pipeline
-            _vad_initialized = True
-            logger.info("Модель сегментации успешно загружена (device=%s)", self.device)
-        except Exception as e:
-            logger.error("Ошибка при загрузке модели сегментации: %s", e)
-            raise
-
-        try:
-            from .gigaam_patches import patch_segment_audio_file, set_vad_device
-            set_vad_device(self.device)
-            patch_segment_audio_file()
-        except Exception as e:
-            raise RuntimeError(f"Ошибка при патчинге segment_audio_file: {e}") from e
+    def _resolve_language(self, language: str = None):
+        """Код языка запроса → тег модели; неизвестный/пустой → авто (None)."""
+        if not language or not self._languages:
+            return None
+        code = language.strip().lower()
+        return code if code in self._languages else None
 
     def _warn_ignored_params(self, language: str = None, temperature: float = None,
                              prompt: str = None) -> None:
@@ -179,7 +155,7 @@ class GigaAMTranscriber:
         if self._warned_ignored_params:
             return
         ignored = []
-        if language:
+        if language and not self._languages:
             ignored.append(f"language={language}")
         if temperature is not None:
             ignored.append(f"temperature={temperature}")
@@ -221,15 +197,21 @@ class GigaAMTranscriber:
             duration = _duration if _duration is not None else get_audio_duration(audio_path)
             use_longform = duration > self._longform_threshold_s
 
+            # language понимают только dual-модели; без language-эмбеддинга
+            # (v4_rnnt) он игнорируется внутри, поэтому передаём только dual.
+            extra = {}
+            if self._is_dual:
+                extra["language"] = self._resolve_language(language)
+
             with self._inference_lock:
                 if use_longform:
                     logger.info("Аудио %.1f с — используем transcribe_longform", duration)
-                    result = self.model.transcribe_longform(audio_path, word_timestamps=return_timestamps)
+                    result = self.model.transcribe_longform(
+                        audio_path, word_timestamps=bool(return_timestamps), **extra)
                 else:
-                    if return_timestamps:
-                        result = self.model.transcribe(audio_path, word_timestamps=True)
-                    else:
-                        result = self.model.transcribe(audio_path)
+                    result = self.model.transcribe(
+                        audio_path, word_timestamps=bool(return_timestamps), **extra)
+            result = self._pick_head(result)
 
             # Форматируем результат
             if use_longform:
@@ -253,12 +235,13 @@ class GigaAMTranscriber:
         Форматирование результата transcribe_longform().
 
         Args:
-            segments_list: Список сегментов от GigaAM (каждый имеет .start, .end, .text).
+            segments_list: LongformTranscriptionResult (.segments) или список сегментов.
             return_timestamps: Нужны ли временные метки в ответе.
 
         Returns:
             Строка или словарь с сегментами и текстом.
         """
+        segments_list = getattr(segments_list, "segments", segments_list)
         full_text = " ".join(seg.text for seg in segments_list)
 
         if not return_timestamps:

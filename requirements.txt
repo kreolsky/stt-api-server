@@ -1,5 +1,5 @@
 # Conda environment dependencies.
-# Выровнено под prod-окружение (torch 2.11 / CUDA 13 / pyannote 4.0.4).
+# Выровнено под prod-окружение (torch 2.11 / CUDA 13).
 # flash_attn намеренно отсутствует: на prod не установлен, whisper не грузится
 # (loaded_models = gigaam + gigaam-multilingual); при загрузке whisper срабатывает
 # штатный откат на стандартное внимание в WhisperTranscriber._load_model.
@@ -22,6 +22,5 @@ accelerate==1.6.0
 python-magic==0.4.27
 requests==2.32.3
 
-# GigaAM + pyannote (для model_type=gigaam, longform VAD)
-gigaam @ git+https://github.com/salute-developers/GigaAM.git@559d88d6b72541412743929f633a6ae7c9950b85
-pyannote-audio==4.0.4
+# GigaAM v4 / Multilingual-v2 (встроенный VAD — pyannote больше не нужен)
+gigaam @ git+https://github.com/salute-developers/GigaAM.git@e9bbf2e
