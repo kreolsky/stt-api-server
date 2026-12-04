@@ -9,6 +9,7 @@ GPU) не укладывает сервис: проблемная модель �
 а fail-fast срабатывает только если не загрузилась ни одна модель.
 """
 
+import copy
 import logging
 import time
 from typing import Dict, List, Optional, Tuple
@@ -49,6 +50,8 @@ class ModelManager:
                 "Модель '%s' загружена за %.2fs", name, time.time() - model_start,
             )
 
+        self._register_aliases()
+
         if not self._transcribers:
             raise RuntimeError(
                 "Не удалось загрузить ни одну модель из loaded_models="
@@ -67,6 +70,35 @@ class ModelManager:
             len(self._transcribers), self.default_name,
             ", ".join(self._failed) if self._failed else "нет",
         )
+
+    def _register_aliases(self) -> None:
+        """Псевдонимы моделей: models.<name> = {"alias_of": base, "head": h}.
+
+        Псевдоним — поверхностная копия загруженного транскрайбера с другой
+        головой dual-head модели (e2e/raw). Веса, GPU и inference-lock общие:
+        модель считает обе головы на каждый запрос, памяти это не добавляет.
+        """
+        for name, mc in self.config.models.items():
+            target = mc.get("alias_of")
+            if not target:
+                continue
+            base = self._transcribers.get(target)
+            if base is None or not hasattr(base, "head"):
+                logger.error("Псевдоним '%s': базовая модель '%s' не загружена "
+                             "или без голов — пропуск", name, target)
+                self._failed[name] = f"alias_of {target} unavailable"
+                continue
+            head = mc.get("head", base.head)
+            heads = getattr(base.model, "heads", None)
+            if heads is not None and head not in heads:
+                logger.error("Псевдоним '%s': у '%s' нет головы '%s' (есть: %s) — пропуск",
+                             name, target, head, list(heads))
+                self._failed[name] = f"no head {head}"
+                continue
+            view = copy.copy(base)
+            view.head = head
+            self._transcribers[name] = view
+            logger.info("Псевдоним '%s' → '%s' (голова '%s')", name, target, head)
 
     @property
     def default_name(self) -> str:

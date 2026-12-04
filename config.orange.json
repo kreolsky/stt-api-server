@@ -22,10 +22,20 @@
             "device_id": 0,
             "head": "e2e"
         },
+        "gigaam-raw": {
+            "alias_of": "gigaam",
+            "head": "raw"
+        },
         "gigaam-multilingual": {
             "variant": "multilingual_v2_rnnt",
             "device_id": 1,
-            "head": "e2e"
+            "head": "e2e",
+            "language": "ru"
+        },
+        "gigaam-multilingual-raw": {
+            "alias_of": "gigaam-multilingual",
+            "head": "raw",
+            "language": "ru"
         }
     },
     "service_port": 5042,
