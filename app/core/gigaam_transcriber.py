@@ -5,6 +5,7 @@ GigaAM самостоятельно обрабатывает аудио чере
 
 import logging
 import os
+import re
 import threading
 import time
 import traceback
@@ -20,6 +21,39 @@ logger = logging.getLogger('app.gigaam_transcriber')
 # Голова dual-head моделей (v4_rnnt, multilingual_v2_rnnt) по умолчанию:
 # "e2e" — текст с пунктуацией и нормализацией, "raw" — сырой.
 _DEFAULT_HEAD = "e2e"
+
+# Пауза (с), до которой соседние фрагменты речи склеиваются в один кусок
+# longform. В gigaam по умолчанию 0.7 — рвёт речь на паузах раздумья.
+# Переопределяется ключом модели "longform_merge_gap_s".
+_DEFAULT_MERGE_GAP_S = 1.5
+
+_SENTENCE_END = re.compile(r"[.?!…][\"')»]*$")
+_FIRST_LETTER = re.compile(r"[^\W\d_]")
+
+
+def _join_segments(texts) -> list:
+    """Выравнивает регистр на стыках независимо распознанных кусков longform.
+
+    Голова e2e пишет каждый кусок как отдельное предложение — первое слово с
+    заглавной. Если предыдущий кусок не закончился знаком конца предложения,
+    это продолжение фразы: первую букву делаем строчной. Аббревиатуры (вторая
+    буква тоже заглавная) не трогаем. Имя собственное на стыке станет
+    строчным — осознанный компромисс.
+    """
+    out = []
+    for text in texts:
+        text = text.strip()
+        if not text:
+            continue
+        if out and not _SENTENCE_END.search(out[-1]):
+            m = _FIRST_LETTER.search(text)
+            if m and m.group().isupper():
+                i = m.start()
+                nxt = text[i + 1:i + 2]
+                if not nxt.isupper():
+                    text = text[:i] + text[i].lower() + text[i + 1:]
+        out.append(text)
+    return out
 
 
 @register_model("gigaam")
@@ -47,6 +81,7 @@ class GigaAMTranscriber:
         self.head = model_config.get("head", _DEFAULT_HEAD)
         self.return_timestamps = config.return_timestamps
         self._longform_threshold_s = config.longform_threshold_s
+        self._merge_gap_s = float(model_config.get("longform_merge_gap_s", _DEFAULT_MERGE_GAP_S))
 
         # Устройство, на котором живёт эта модель (фиксируется на загрузке).
         self.device = resolve_device(model_config)
@@ -207,7 +242,8 @@ class GigaAMTranscriber:
                 if use_longform:
                     logger.info("Аудио %.1f с — используем transcribe_longform", duration)
                     result = self.model.transcribe_longform(
-                        audio_path, word_timestamps=bool(return_timestamps), **extra)
+                        audio_path, word_timestamps=bool(return_timestamps),
+                        merge_gap=self._merge_gap_s, **extra)
                 else:
                     result = self.model.transcribe(
                         audio_path, word_timestamps=bool(return_timestamps), **extra)
@@ -241,19 +277,20 @@ class GigaAMTranscriber:
         Returns:
             Строка или словарь с сегментами и текстом.
         """
-        segments_list = getattr(segments_list, "segments", segments_list)
-        full_text = " ".join(seg.text for seg in segments_list)
+        segments_list = [s for s in getattr(segments_list, "segments", segments_list) if s.text.strip()]
+        texts = _join_segments(seg.text for seg in segments_list)
+        full_text = " ".join(texts)
 
         if not return_timestamps:
             logger.info("Транскрибация (longform) завершена: получено %s символов текста", len(full_text))
             return full_text
 
         segments = []
-        for seg in segments_list:
+        for seg, text in zip(segments_list, texts):
             segments.append({
                 "start_time_ms": int(seg.start * 1000),
                 "end_time_ms": int(seg.end * 1000),
-                "text": seg.text,
+                "text": text,
             })
 
         logger.info("Транскрибация (longform) с временными метками завершена: %s сегментов", len(segments))
