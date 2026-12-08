@@ -1,32 +1,43 @@
 {
     "version": "1.0.0",
     "model_type": "gigaam",
-    "loaded_models": ["gigaam", "gigaam-multilingual"],
-
+    "loaded_models": [
+        "gigaam",
+        "gigaam-multilingual"
+    ],
     "models": {
         "whisper": {
-            "model_path": "/home/text-generation/models/whisper/large-v3-turbo",
+            "model_path": "/home/text-generation/models/whisper/antony-ties-podlodka-v1.2",
             "language": "russian",
             "chunk_length_s": 28,
             "batch_size": 6,
             "max_new_tokens": 384,
             "temperature": 0.01,
-            "device_id": 0,
+            "device_id": 1,
             "norm_level": "-0.55",
             "compand_params": "0.3,1 -90,-90,-70,-50,-40,-15,0,0 -7 0 0.15"
         },
         "gigaam": {
-            "variant": "v3_e2e_rnnt",
+            "variant": "v4_rnnt",
             "device_id": 0,
-            "segmentation_model": "/home/text-generation/models/whisper/gigaAM-v3/segmentation"
+            "head": "e2e"
+        },
+        "gigaam-raw": {
+            "alias_of": "gigaam",
+            "head": "raw"
         },
         "gigaam-multilingual": {
-            "variant": "multilingual_large_ctc",
+            "variant": "multilingual_v2_rnnt",
             "device_id": 1,
-            "segmentation_model": "/home/text-generation/models/whisper/gigaAM-v3/segmentation"
+            "head": "e2e",
+            "language": "ru"
+        },
+        "gigaam-multilingual-raw": {
+            "alias_of": "gigaam-multilingual",
+            "head": "raw",
+            "language": "ru"
         }
     },
-
     "service_port": 5042,
     "return_timestamps": false,
     "audio_rate": 16000,
@@ -38,12 +49,35 @@
     "channel_timeout_s": 300,
     "file_validation": {
         "max_file_size_mb": 500,
-        "allowed_extensions": [".wav", ".mp3", ".ogg", ".flac", ".m4a", ".oga", ".aac", ".webm", ".3gp", ".opus"],
-        "allowed_mime_types": ["audio/wav", "audio/mpeg", "audio/ogg", "audio/flac", "audio/mp4", "audio/aac", "audio/webm", "audio/opus"]
+        "allowed_extensions": [
+            ".wav",
+            ".mp3",
+            ".ogg",
+            ".flac",
+            ".m4a",
+            ".oga",
+            ".aac",
+            ".webm",
+            ".3gp",
+            ".opus"
+        ],
+        "allowed_mime_types": [
+            "audio/wav",
+            "audio/mpeg",
+            "audio/ogg",
+            "audio/flac",
+            "audio/mp4",
+            "audio/aac",
+            "audio/webm",
+            "audio/opus"
+        ]
     },
     "log_level": "INFO",
     "log_file": "logs/whisper_api.log",
     "request_logging": {
-        "exclude_endpoints": ["/health", "/static"]
+        "exclude_endpoints": [
+            "/health",
+            "/static"
+        ]
     }
 }
