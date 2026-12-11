@@ -1,0 +1,66 @@
+{
+    "version": "1.0.0",
+    "model_type": "gigaam",
+    "loaded_models": [
+        "gigaam"
+    ],
+    "models": {
+        "gigaam": {
+            "variant": "v4_rnnt",
+            "device_id": 0,
+            "head": "e2e"
+        },
+        "gigaam-uzi": {
+            "alias_of": "gigaam",
+            "head": "e2e",
+            "vocabulary": {
+                "path": "vocab/uzi.yaml",
+                "width": 8,
+                "weight": 2,
+                "restore_gap": 4
+            }
+        }
+    },
+    "service_port": 5043,
+    "return_timestamps": false,
+    "audio_rate": 16000,
+    "enable_history": false,
+    "max_history_days": 30,
+    "max_concurrent_inference": 1,
+    "shutdown_timeout_s": 30,
+    "transcription_timeout_s": 300,
+    "channel_timeout_s": 300,
+    "file_validation": {
+        "max_file_size_mb": 500,
+        "allowed_extensions": [
+            ".wav",
+            ".mp3",
+            ".ogg",
+            ".flac",
+            ".m4a",
+            ".oga",
+            ".aac",
+            ".webm",
+            ".3gp",
+            ".opus"
+        ],
+        "allowed_mime_types": [
+            "audio/wav",
+            "audio/mpeg",
+            "audio/ogg",
+            "audio/flac",
+            "audio/mp4",
+            "audio/aac",
+            "audio/webm",
+            "audio/opus"
+        ]
+    },
+    "log_level": "INFO",
+    "log_file": "logs/whisper_api.log",
+    "request_logging": {
+        "exclude_endpoints": [
+            "/health",
+            "/static"
+        ]
+    }
+}

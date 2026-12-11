@@ -83,6 +83,9 @@ class ModelManager:
             if not target:
                 continue
             base = self._transcribers.get(target)
+            if "vocabulary" in mc:
+                self._register_vocabulary_alias(name, base, mc)
+                continue
             if base is None or not hasattr(base, "head"):
                 logger.error("Псевдоним '%s': базовая модель '%s' не загружена "
                              "или без голов — пропуск", name, target)
@@ -99,6 +102,20 @@ class ModelManager:
             view.head = head
             self._transcribers[name] = view
             logger.info("Псевдоним '%s' → '%s' (голова '%s')", name, target, head)
+
+    def _register_vocabulary_alias(self, name: str, base: Optional[Transcriber], mc: Dict) -> None:
+        """Псевдоним со словарём терминов: models.<name>.vocabulary = {path, width, weight, restore_gap}."""
+        # INVARIANT: псевдоним со словарём либо работает, либо роняет старт — без пропуска, как у обычных.
+        # Why: на неизвестную модель сервис молча отвечает моделью по умолчанию, и пропавший словарь
+        # выглядел бы как «словарь ничего не меняет».
+        if base is None:
+            raise RuntimeError(f"Псевдоним '{name}': базовая модель '{mc['alias_of']}' не загружена")
+        # WHY: импорт здесь — словарь тянет torch, а импорт app.core не должен.
+        from .vocabulary.biased import VocabularyTranscriber
+
+        self._transcribers[name] = VocabularyTranscriber(base, mc["head"], mc["vocabulary"])
+        logger.info("Псевдоним '%s' → '%s' (голова '%s', словарь '%s')",
+                    name, mc["alias_of"], mc["head"], mc["vocabulary"]["path"])
 
     @property
     def default_name(self) -> str:

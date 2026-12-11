@@ -21,6 +21,7 @@ transformers==4.51.3
 accelerate==1.6.0
 python-magic==0.4.27
 requests==2.32.3
+PyYAML==6.0.4
 
 # GigaAM v4 / Multilingual-v2 (встроенный VAD — pyannote больше не нужен)
 gigaam @ git+https://github.com/salute-developers/GigaAM.git@e9bbf2e
