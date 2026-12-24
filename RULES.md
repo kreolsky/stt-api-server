@@ -27,7 +27,7 @@ edit). One concept = one file; pointers, not restatement.
 
 ## Skills (invoke via `/command`)
 
-- `/deploy` — deploy, restart, status, logs, rollback on orange (systemd `whisper.service`).
+- `/deploy` — deploy, restart, status, logs, rollback on orange (Docker Compose).
 - `/review` — post-implementation self-review. Presents findings; never auto-fixes.
 - `/retro` — session retrospective; writes a lesson only when a trigger fired.
 - `/backlog` — triage `plans/BACKLOG.md`, or add a line to it.
@@ -48,8 +48,10 @@ edit). One concept = one file; pointers, not restatement.
 
 ## Environment facts
 
-- Prod: host `orange`, systemd unit `whisper.service`, port 5042, `http://stt.ai.gray`.
-  Restart requires `root@orange`. Docker exists in the repo but is **not** the active runtime.
+- Prod: host `orange` (10.10.1.20), Docker Compose, container `whisper-api-whisper-api-1`,
+  port 5042, config `config.orange.json`. `ssh orange` (user `serge`) is enough, root is not needed.
+- The systemd unit `whisper.service` is legacy and disabled. Never start or restart it: it would
+  launch a second copy with `config.json` on the occupied port.
 - Never edit `config.json` on the server — it legitimately differs from the local copy.
 
 ## Owed

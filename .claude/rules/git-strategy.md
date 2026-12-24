@@ -16,4 +16,4 @@ alwaysApply: true
 * **Clean up**: delete feature branches after merge into `dev`.
 * **Commit messages in English** (`feat:`/`fix:`/`chore:` prefix). Commit only when asked.
 * **Deploy is not a commit**: pushing to origin does not update the server. The server pulls
-  and the systemd unit restarts — see the `/deploy` skill.
+  and the container restarts — see the `/deploy` skill.

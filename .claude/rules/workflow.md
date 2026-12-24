@@ -72,7 +72,8 @@ On any bug report, in this order:
 5. **"Missing/disabled in case X"** = a gating condition (`if not config.X`, an early return,
    a format check). Locate it with one grep; reserve live reproduction for real runtime bugs.
 6. **Server-side bug** → check the service is actually running the code you think it is:
-   `journalctl -u whisper.service` start time vs the commit time on the server. A stale
+   container start time (`docker inspect -f '{{.State.StartedAt}}' whisper-api-whisper-api-1`)
+   vs the mtime of the changed files on the server. A stale
    process after a `git pull` without restart looks exactly like a logic bug.
 
 ## Hard rules (non-negotiable)

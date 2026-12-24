@@ -47,4 +47,4 @@ as a volume (`.:/app`) so most updates need only `git pull && docker compose res
 
 ## Tests
 
-`tests/test_all.py` -- 23 tests, mock-based (config, registry, validator, history, async tasks, transcription service). They run on orange, not locally. Commands and the "green tests are not evidence" caveat: `.claude/rules/testing.md`.
+`tests/test_all.py` -- mock-based (config, registry, validator, history, async tasks, transcription service, model routing, device). They run on orange, not locally. Commands and the "green tests are not evidence" caveat: `.claude/rules/testing.md`.

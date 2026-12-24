@@ -4,8 +4,8 @@ alwaysApply: true
 
 # Testing
 
-`tests/test_all.py` — 23 tests across `TestConfig`, `TestRegistry`, `TestFileValidator`,
-`TestHistory`, `TestAsyncTaskManager`, `TestTranscriptionService`. All mock-based.
+`tests/test_all.py` — config, registry, validator, history, async tasks, transcription
+service, model routing, device resolution. All mock-based.
 
 ## Where tests run
 
@@ -18,7 +18,10 @@ ssh orange "cd /home/text-generation/servers/whisper-api && \
   /home/serge/.miniconda/envs/whisper-api/bin/python -m pytest tests/ -q"
 ```
 
-Baseline: `23 passed in 6.28s`.
+Baseline 2026-12-24: `45 passed in 9.80s`.
+
+The conda env is separate from the prod container, which has no pytest: a green run does not
+prove the container's library versions.
 
 **Trap: this runs the code checked out ON THE SERVER, not your working tree.** Push and
 `git pull` on the server first, or you are testing the previous commit and will draw the
@@ -57,7 +60,7 @@ For anything touching audio or inference, tests are not sufficient. Run a real t
 against the running service and quote the output:
 
 ```bash
-curl -s -X POST http://stt.ai.gray/v1/audio/transcriptions \
+curl -s -X POST http://10.10.1.20:5042/v1/audio/transcriptions \
   -F "file=@test.wav" -F "model=gigaam"
 ```
 
