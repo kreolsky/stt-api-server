@@ -109,6 +109,11 @@ class GigaAMTranscriber:
             Exception: Если не удалось загрузить модель.
         """
         import gigaam
+        import torch
+
+        # INVARIANT: cuDNN выключен. Why: он компилирует ядра под каждую новую длину
+        # аудио и в каждом новом потоке, не освобождая их исходники (~2 ГБ RAM в день).
+        torch.backends.cudnn.enabled = False
 
         logger.info("Загрузка модели GigaAM: %s (device=%s)", self.variant, self.device)
 
