@@ -30,12 +30,15 @@ edit). One concept = one file; pointers, not restatement.
 - `/deploy` — deploy, restart, status, logs, rollback on orange (systemd `whisper.service`).
 - `/review` — post-implementation self-review. Presents findings; never auto-fixes.
 - `/retro` — session retrospective; writes a lesson only when a trigger fired.
+- `/backlog` — triage `plans/BACKLOG.md`, or add a line to it.
 
 ## Artifacts
 
 - `lessons/` — actionable rules extracted from real iterations (triggers in `workflow.md`).
   Flat folder, no index script. Each lesson's rule gets folded into the matching rules file.
 - `.kilo/plans/` — implementation plans.
+- `plans/BACKLOG.md` — out-of-scope findings and deferred checks (format in its header);
+  append a line instead of leaving a finding in chat. Triage: `/backlog`.
 
 ## Tooling
 
