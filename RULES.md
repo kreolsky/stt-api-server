@@ -42,8 +42,13 @@ edit). One concept = one file; pointers, not restatement.
 
 ## Tooling
 
-- **Format/lint**: `ruff` (config in `pyproject.toml`, line-length 120). Formatting runs
-  automatically on every edit via a PostToolUse hook; lint manually with `ruff check app/`.
+- **Format/lint**: `ruff` (config in `pyproject.toml`, line-length 120). A PostToolUse
+  hook formats new files and files already formatted in HEAD; older ones are left alone, so a
+  one-line fix stays one line. Lint manually with `ruff check app/`.
+- **Agent hooks**: `.claude/scripts/agent_hooks.py` (guards, scoped-rule reminder, format), wired
+  in `.claude/settings.json`. After a change run `--self-test`, then probe live: `echo "<trigger>"`
+  must be refused. A hook nobody has seen refuse is prose: a dead one looks just like a quiet one.
+  Guards match command text, so a quoted trigger is refused too; put such text in a file.
 - **Tests**: on orange over ssh — see `testing.md`.
 
 ## Environment facts

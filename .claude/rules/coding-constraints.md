@@ -13,8 +13,8 @@ alwaysApply: true
 * Extract shared utilities only for genuinely reusable operations.
 * Code comments and docstrings in **Russian** (project convention). Rules, plans, and commit
   messages in **English**.
-* Formatting is `ruff format`'s job (config in `pyproject.toml`, applied automatically on
-  edit) — never hand-tune whitespace or line breaks.
+* Formatting is `ruff format`'s job (config in `pyproject.toml`, applied by a hook to
+  files already formatted in HEAD) — never hand-tune whitespace or line breaks.
 
 ## Surgical changes
 
