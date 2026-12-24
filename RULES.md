@@ -30,6 +30,7 @@ edit). One concept = one file; pointers, not restatement.
 - `/deploy` — deploy, restart, status, logs, rollback on orange (Docker Compose).
 - `/review` — post-implementation self-review. Presents findings; never auto-fixes.
 - `/retro` — session retrospective; writes a lesson only when a trigger fired.
+- `/reality-audit` — verify these docs against the code and prod (~monthly).
 - `/backlog` — triage `plans/BACKLOG.md`, or add a line to it.
 
 ## Artifacts
@@ -45,7 +46,7 @@ edit). One concept = one file; pointers, not restatement.
 - **Format/lint**: `ruff` (config in `pyproject.toml`, line-length 120). A PostToolUse
   hook formats new files and files already formatted in HEAD; older ones are left alone, so a
   one-line fix stays one line. Lint manually with `ruff check app/`.
-- **Agent hooks**: `.claude/scripts/agent_hooks.py` (guards, scoped-rule reminder, format), wired
+- **Agent hooks**: `.claude/scripts/agent_hooks.py` (guards, scoped-rule reminder, format, backlog count), wired
   in `.claude/settings.json`. After a change run `--self-test`, then probe live: `echo "<trigger>"`
   must be refused. A hook nobody has seen refuse is prose: a dead one looks just like a quiet one.
   Guards match command text, so a quoted trigger is refused too; put such text in a file.
@@ -58,9 +59,3 @@ edit). One concept = one file; pointers, not restatement.
 - The systemd unit `whisper.service` is legacy and disabled. Never start or restart it: it would
   launch a second copy with `config.json` on the occupied port.
 - Never edit `config.json` on the server — it legitimately differs from the local copy.
-
-## Owed
-
-- `/reality-audit` — a lore-style skill that verifies this file and `CLAUDE.md` against actual
-  code (~monthly). Not written yet; the 2026-07-25 config overhaul served as the first audit
-  and found four drifted claims.

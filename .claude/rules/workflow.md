@@ -39,6 +39,10 @@ runtime surface, "done" additionally requires driving the affected flow for real
 against the running service) and quoting the observed output verbatim. Exempt: diffs touching
 only docs/config/tests with no runtime surface — state the exemption explicitly.
 
+**Say what was NOT proven in the same breath as "done"**: a missing control run, an unchecked
+model or format, too short an observation. A deferred check goes to `plans/BACKLOG.md` with a
+return date and a baseline.
+
 ## Self-review (after 3+ file changes)
 
 1. `git diff --stat` — only expected files changed.
@@ -94,6 +98,11 @@ On any bug report, in this order:
   replacement covers every use case before removing.
 - **Post-refactor verification**: `ruff check app/` + the test suite after dependency changes.
 - **Never edit `config.json` on the server** — it legitimately differs from the local copy.
+
+## Changing the rules
+
+Edit `CLAUDE.md`, `RULES.md`, `.claude/rules*/` or a skill only on evidence from the current
+session: quote the observation, then the rule it yields. No evidence → propose and stop.
 
 ## Auto-lessons
 
