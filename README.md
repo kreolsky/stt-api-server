@@ -138,10 +138,10 @@ Three top-level knobs in `config.json` drive this:
 ```json
 {
   "model_type": "gigaam",
-  "loaded_models": ["gigaam", "gigaam-multilingual"],
+  "loaded_models": ["gigaam", "tinyasr"],
   "models": {
-    "gigaam":             { "variant": "v3_e2e_rnnt",        "device_id": 0, "segmentation_model": "/path/to/segmentation" },
-    "gigaam-multilingual": { "variant": "multilingual_large_ctc", "device_id": 1, "segmentation_model": "/path/to/segmentation" }
+    "gigaam":  { "variant": "v4_rnnt", "device_id": 0, "head": "e2e" },
+    "tinyasr": { "...": "CPU only, no device_id; see the TinyASR section below" }
   }
 }
 ```
@@ -236,7 +236,7 @@ A request without a `model` parameter is routed to the default model
 ```bash
 curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F file=@audio.mp3 \
-  -F model=gigaam-multilingual
+  -F model=tinyasr
 ```
 
 An unknown `model` value does **not** error — it falls back to the default model

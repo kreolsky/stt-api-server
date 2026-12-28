@@ -40,10 +40,13 @@ Backends are pluggable, not hardcoded. `app/core/registry.py` holds a name -> cl
 
 Prod runs on host `orange` (2× RTX 3090) via Docker Compose (`docker-compose.yml`) with the
 NVIDIA Container Toolkit — the unit is `whisper-api-whisper-api-1`. Both GPUs are exposed
-(`count: all`); the gigaam weights cache (`~/.cache/gigaam`) and model dirs are bind-mounted.
+(`count: all`), but only GPU 0 is in use: prod loads `gigaam` (GPU 0) and `tinyasr` (CPU), while
+`gigaam-multilingual` stays in `config.orange.json` unloaded, for rollback. The gigaam weights cache
+(`~/.cache/gigaam`) and model dirs are bind-mounted.
 The legacy `whisper.service` systemd unit is kept disabled as a rollback path. Code is mounted
 as a volume (`.:/app`) so most updates need only `git pull && docker compose restart`; a
-`requirements.txt` change needs `--build`. Full procedures: `/deploy` skill.
+`requirements.txt`, `constraints.txt` (pinned transitive versions) or `Dockerfile` change needs
+`--build`. Full procedures: `/deploy` skill.
 
 ## Tests
 
