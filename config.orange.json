@@ -3,7 +3,8 @@
     "model_type": "gigaam",
     "loaded_models": [
         "gigaam",
-        "gigaam-multilingual"
+        "gigaam-multilingual",
+        "tinyasr"
     ],
     "models": {
         "whisper": {
@@ -36,6 +37,14 @@
             "alias_of": "gigaam-multilingual",
             "head": "raw",
             "language": "ru"
+        },
+        "tinyasr": {
+            "lib_path": "/usr/local/lib/libtinyasr.so",
+            "model_path": "/home/text-generation/models/tinyasr/en-ru-uk.tzf",
+            "vad_path": "/home/text-generation/models/tinyasr/silero_vad.onnx",
+            "lid_path": "/home/text-generation/models/tinyasr/tinylid.bin",
+            "threads": 4,
+            "language": "auto"
         }
     },
     "service_port": 5042,

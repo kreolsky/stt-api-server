@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger('app.routes')
 
+# Семейство модели (имя до первого дефиса) → владелец для /v1/models.
+_MODEL_OWNERS = {"gigaam": "ai-sage", "tinyasr": "TelegramMessenger"}
+
 
 class Routes:
     """Класс для регистрации всех эндпоинтов API."""
@@ -56,7 +59,7 @@ class Routes:
         return {
             "id": model_id,
             "object": "model",
-            "owned_by": "ai-sage" if model_id.startswith("gigaam") else "openai",
+            "owned_by": _MODEL_OWNERS.get(model_id.split("-")[0], "openai"),
             "permissions": [],
         }
 

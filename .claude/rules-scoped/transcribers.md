@@ -22,6 +22,10 @@ One new file, `app/core/<name>_transcriber.py`, with `@register_model("<name>")`
   registry cheaply. Do not move it to module scope: it would drag torch into every import
   and slow startup for no gain.
 
+A backend over a native library (`tinyasr_transcriber.py`) loads the `.so` in the constructor, not at
+module import: discovery imports every backend, including on hosts without the library. Declare
+`restype`/`argtypes` for every function used, and pin the library commit in the `Dockerfile`.
+
 Add the model's config section under `models.<name>` in `config.json`; `load_config()` warns
 (does not crash) when the section for the active `model_type` is missing.
 

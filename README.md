@@ -1,6 +1,6 @@
 # STT API server
 
-A local, OpenAI-compatible speech recognition API service with pluggable ASR backends (Whisper, GigaAM). This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI audio transcription API.
+A local, OpenAI-compatible speech recognition API service with pluggable ASR backends (Whisper, GigaAM, TinyASR). This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI audio transcription API.
 
 ![Client Interface](client.png)
 
@@ -161,6 +161,30 @@ Notes:
   sequentially — expect a longer window before `/health` turns green.
 - `CUDA_VISIBLE_DEVICES` must **not** be restricted for the service on a
   multi-GPU host — all GPUs must be visible.
+
+### TinyASR (CPU)
+
+`tinyasr` runs [TinyASR](https://github.com/dkaraush/tinyasr) on the CPU, for English, Russian
+and Ukrainian. The `Dockerfile` builds `libtinyasr.so`; outside Docker, build it from the same
+pinned commit. The models are the `en-ru-uk.tzf`, `silero_vad.onnx` and `tinylid.bin` files from
+the Hugging Face repo `TelegramMessenger/TinyASR`, unpacked with `gunzip`.
+
+```json
+"tinyasr": {
+  "lib_path": "/usr/local/lib/libtinyasr.so",
+  "model_path": "/path/to/en-ru-uk.tzf",
+  "vad_path": "/path/to/silero_vad.onnx",
+  "lid_path": "/path/to/tinylid.bin",
+  "threads": 4,
+  "language": "auto"
+}
+```
+
+- All keys except `language` are required. Keep `"language": "auto"`: without it, a request
+  that names no language is recognized as English, and speech in another language is lost.
+- A supported `language` in the request (`en`, `ru`, `uk`) is used as is. Otherwise the language
+  is detected once, from the first minute, and applies to the whole file.
+- `prompt` and `temperature` are ignored. Timestamps are per word.
 
 ## Web interface
 

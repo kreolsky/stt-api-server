@@ -1,6 +1,6 @@
 # STT API Server -- Project Bible
 
-Local, OpenAI-compatible speech recognition API service. Supports multiple ASR backends (Whisper, GigaAM) behind one registry, multiple audio input methods (file upload, URL, base64, local path), hardware acceleration (CUDA/MPS/CPU), audio preprocessing pipeline, and async transcription.
+Local, OpenAI-compatible speech recognition API service. Supports multiple ASR backends (Whisper, GigaAM, TinyASR) behind one registry, multiple audio input methods (file upload, URL, base64, local path), hardware acceleration (CUDA/MPS/CPU), audio preprocessing pipeline, and async transcription.
 
 **Development rules and coding standards: see `RULES.md`**
 
@@ -9,7 +9,7 @@ Local, OpenAI-compatible speech recognition API service. Supports multiple ASR b
 ## Tech Stack
 
 * **Backend**: Python 3.12+, Flask, Waitress (WSGI). Entry: `server.py`.
-* **ML**: PyTorch, Hugging Face Transformers (Whisper), GigaAM (+ pyannote segmentation), Flash Attention 2.
+* **ML**: PyTorch, Hugging Face Transformers (Whisper), GigaAM (+ pyannote segmentation), Flash Attention 2. TinyASR: Rust, CPU only, `libtinyasr.so` built in the `Dockerfile` and called through ctypes.
 * **Audio**: FFmpeg, SoX (external), scipy (resampling).
 * **Validation**: python-magic (MIME detection).
 * **Environment**: Conda. Setup: `server.sh`.
@@ -30,7 +30,7 @@ Local, OpenAI-compatible speech recognition API service. Supports multiple ASR b
 Backends are pluggable, not hardcoded. `app/core/registry.py` holds a name -> class map:
 
 * `base.py` defines `Transcriber` -- a `runtime_checkable` Protocol (`is_ready`, `transcribe(...)`), not a base class. A backend conforms structurally; it does not inherit.
-* A backend lives in `app/core/<name>_transcriber.py` and registers itself with `@register_model("<name>")`. Currently: `whisper_transcriber.py`, `gigaam_transcriber.py`.
+* A backend lives in `app/core/<name>_transcriber.py` and registers itself with `@register_model("<name>")`. Currently: `whisper_transcriber.py`, `gigaam_transcriber.py`, `tinyasr_transcriber.py`.
 * `discover_transcribers()` auto-imports every `*_transcriber.py` in `app/core/` (lazily, on first use -- so importing `app.core` does **not** pull in torch). Registering a duplicate name raises.
 * `create_transcriber(config)` resolves `config.model_type` through the registry and raises `ValueError` listing available types if unknown.
 * **Adding a backend = one new `*_transcriber.py` file.** No edits to registry, factory, or config loader.

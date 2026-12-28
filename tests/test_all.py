@@ -146,6 +146,7 @@ class TestRegistry:
         types = get_registered_model_types()
         assert "whisper" in types
         assert "gigaam" in types
+        assert "tinyasr" in types
 
     def test_create_transcriber_unknown(self, tmp_path):
         from app.core import create_transcriber
@@ -681,3 +682,66 @@ class TestModelManagerGracefulDegradation:
 
         assert mgr.default_name == "b"
         assert mgr.resolve(None)[0] == "b"
+
+
+# ---------------------------------------------------------------------------
+# TinyASR
+# ---------------------------------------------------------------------------
+
+
+class TestTinyASR:
+    """Тесты логики TinyASRTranscriber без библиотеки libtinyasr.so."""
+
+    @staticmethod
+    def _transcriber(detected=None):
+        """Транскрайбер без загрузки моделей; tinylid заменён заглушкой."""
+        from app.core.tinyasr_transcriber import TinyASRTranscriber
+
+        transcriber = TinyASRTranscriber.__new__(TinyASRTranscriber)
+        transcriber.languages = ["en", "ru", "uk"]
+        transcriber._detect_language = MagicMock(return_value=detected)
+        return transcriber
+
+    @pytest.mark.parametrize("language", ["uk", " UK "])
+    def test_supported_language_skips_detection(self, language):
+        transcriber = self._transcriber(detected="en")
+
+        assert transcriber._resolve_language(language, b"") == "uk"
+        transcriber._detect_language.assert_not_called()
+
+    @pytest.mark.parametrize("language", [None, "", "auto", "de"])
+    def test_missing_or_unsupported_language_is_detected(self, language):
+        transcriber = self._transcriber(detected="en")
+
+        assert transcriber._resolve_language(language, b"pcm") == "en"
+        transcriber._detect_language.assert_called_once_with(b"pcm")
+
+    def test_no_speech_falls_back_to_russian(self):
+        assert self._transcriber(detected=None)._resolve_language("auto", b"") == "ru"
+
+    def test_join_words(self):
+        from app.core.tinyasr_transcriber import _join_words
+
+        words = [{"text": "Привет"}, {"text": ",", "join": True}, {"text": "мир"}]
+        assert _join_words(words) == "Привет, мир"
+        assert _join_words([]) == ""
+
+    def test_segments_are_shifted_and_clamped(self):
+        from app.core.tinyasr_transcriber import _to_segments
+
+        words = [{"text": "а", "start": 0.42, "end": 0.9}, {"text": "б", "start": 1.5, "end": 2.13}]
+        assert _to_segments(words) == [
+            {"start_time_ms": 0, "end_time_ms": 400, "text": "а"},
+            {"start_time_ms": 1000, "end_time_ms": 1630, "text": "б"},
+        ]
+
+    @pytest.mark.parametrize("missing", ["lib_path", "model_path", "vad_path", "lid_path", "threads"])
+    def test_missing_config_key_raises(self, missing):
+        from app.core.tinyasr_transcriber import TinyASRTranscriber
+
+        with open("config.orange.json", encoding="utf-8") as f:
+            model = json.load(f)["models"]["tinyasr"]
+        del model[missing]
+
+        with pytest.raises(KeyError, match=missing):
+            TinyASRTranscriber(AppConfig(model_type="tinyasr", model=model))
