@@ -3,7 +3,6 @@
     "model_type": "gigaam",
     "loaded_models": [
         "gigaam",
-        "gigaam-multilingual",
         "tinyasr"
     ],
     "models": {
@@ -31,11 +30,6 @@
             "variant": "multilingual_v2_rnnt",
             "device_id": 1,
             "head": "e2e",
-            "language": "ru"
-        },
-        "gigaam-multilingual-raw": {
-            "alias_of": "gigaam-multilingual",
-            "head": "raw",
             "language": "ru"
         },
         "tinyasr": {
