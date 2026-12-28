@@ -24,8 +24,10 @@ RUN python3.12 -m venv $VIRTUAL_ENV
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# WHY: constraints.txt закрепляет транзитивные зависимости — без него каждая пересборка
+# молча берёт их новые версии. При обновлении пакета менять оба файла.
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 COPY --from=tinyasr /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr.so
 
