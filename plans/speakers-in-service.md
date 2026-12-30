@@ -279,4 +279,4 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   On prod: `rec1.m4a`, `diarized_json`: 200 in 4.4 s, 69 segments, 11 speakers, equal to the stand; `gigaam` and `tinyasr` on m4a, mp3, opus, 3gp, wav: 10 of 10 texts equal to the stand; 0.01 s: 200; `srt` with speakers: 400.
 - 2026-12-30 · **Step 8 done**, 19:47 UTC, on the user's word: `stt/gigaam/speakers` → `transcriber`. Backup: `config/.backups/models.yaml.20261230-194737-speakers-service`. Both Lore keys: 200 in about 0.4 s on 60 s of audio, seen in the
   prod log; the pilot got nothing. Not checked: a recording sent from Lore itself.
-- **Next: step 9** after a few days, on the user's word. The one-day memory check is in `plans/BACKLOG.md`. The stand `stt-speakers-new-1` still runs and holds GPU memory.
+- **Next: step 9** after a few days, on the user's word. The one-day memory check is in `plans/BACKLOG.md`. The stand `stt-speakers-new-1` is stopped, not removed, at the user's request; `docker start stt-speakers-new-1` brings it back.
