@@ -54,10 +54,22 @@ Per `documentation.md`:
 - Flag any marker that now contradicts actual behavior — stop and ask which side is wrong;
   never silently fix either one.
 
-## 4. Findings card
+## 4. Filter the findings
+
+A finding, from this review or from any other reviewer (subagent, `/code-review`, a person), is a
+hypothesis until checked:
+
+- **Check it against the code first**: the claimed path exists, the current shape is not
+  deliberate (`INVARIANT:` / `WHY:` on the line), the fix breaks no caller. What does not hold is
+  reported as rejected, with the reason, never dropped silently.
+- **Is it worth fixing?** Who gets into this by an ordinary action, and what do they lose? If it
+  takes two independent coincidences, no fix and no test: one line under "not fixing". Security
+  is exempt: an attacker arranges the coincidence.
+
+## 5. Findings card
 
 Present as a card, most severe first. For each: file:line · what breaks · concrete failure
-scenario (inputs → wrong output). Separate "must fix" from "worth considering". Then the fix
+scenario (inputs → wrong output). Separate "must fix", "worth considering" and "not fixing". Then the fix
 plan, and **halt for approval**.
 
 If nothing survives scrutiny, say so plainly — a clean review is a real outcome, not a

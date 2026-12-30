@@ -7,7 +7,7 @@ edit). One concept = one file; pointers, not restatement.
 
 ## Always loaded (`.claude/rules/`)
 
-- **`workflow.md`** — sizing (S/M/L) + model-choice axis, review gate, reality-facing
+- **`workflow.md`** — sizing (S/M/L) + model-choice axis, plans, session size, review gate, reality-facing
   acceptance, self-review, error-recovery ladder, **debugging intake**, hard rules,
   auto-lessons. *Single source of truth for the process.*
 - **`coding-constraints.md`** — stdlib preference, no over-engineering, crash-on-missing-config,
@@ -33,11 +33,16 @@ edit). One concept = one file; pointers, not restatement.
 - `/reality-audit` — verify these docs against the code and prod (~monthly).
 - `/backlog` — triage `plans/BACKLOG.md`, or add a line to it.
 
+## Agents (`.claude/agents/`)
+
+- `plan-reviewer` — cold review of an M or L plan before the user gets it. Its input comes from
+  `.claude/scripts/operator_messages.py`. When to run it: `workflow.md` → Plans.
+
 ## Artifacts
 
 - `lessons/` — actionable rules extracted from real iterations (triggers in `workflow.md`).
   Flat folder, no index script. Each lesson's rule gets folded into the matching rules file.
-- `.kilo/plans/` — implementation plans.
+- `plans/` — implementation plans, in the shape of `plans/TEMPLATE.md`. `.kilo/plans/` holds only old ones.
 - `plans/BACKLOG.md` — out-of-scope findings and deferred checks (format in its header);
   append a line instead of leaving a finding in chat. Triage: `/backlog`.
 
@@ -46,7 +51,7 @@ edit). One concept = one file; pointers, not restatement.
 - **Format/lint**: `ruff` (config in `pyproject.toml`, line-length 120). A PostToolUse
   hook formats new files and files already formatted in HEAD; older ones are left alone, so a
   one-line fix stays one line. Lint manually with `ruff check app/`.
-- **Agent hooks**: `.claude/scripts/agent_hooks.py` (guards, scoped-rule reminder, format, backlog count), wired
+- **Agent hooks**: `.claude/scripts/agent_hooks.py` (guards, scoped-rule reminder, format, backlog count, context-size warning), wired
   in `.claude/settings.json`. After a change run `--self-test`, then probe live: `echo "<trigger>"`
   must be refused. A hook nobody has seen refuse is prose: a dead one looks just like a quiet one.
   Guards match command text, so a quoted trigger is refused too; put such text in a file.

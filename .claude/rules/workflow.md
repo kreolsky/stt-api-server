@@ -4,7 +4,7 @@ alwaysApply: true
 
 # Workflow (mandatory)
 
-Single source of truth for: sizing, review gate, self-review, error recovery, debugging
+Single source of truth for: sizing, plans, session size, review gate, self-review, error recovery, debugging
 intake, auto-lessons. Other rule files point here — they do not restate.
 
 ## Sizing
@@ -13,7 +13,7 @@ intake, auto-lessons. Other rule files point here — they do not restate.
 |------|----------|----------|
 | **S** Quick fix | single-concern, ≤2 files, no new endpoint | implement → verify |
 | **M** Feature | multi-file, new endpoint / new audio source / new transcriber | scope → implement → `/review` → commit |
-| **L** Epic | new subsystem, cross-cutting, 8+ files | scope → plan → implement → `/review` → commit |
+| **L** Epic | new subsystem, cross-cutting, 8+ files | scope → plan → plan review → implement → `/review` → commit |
 
 Output the size explicitly at the start of M/L work: `━━━ SCOPE: [S/M/L] ━━━` + one-line task.
 
@@ -22,6 +22,23 @@ any model handles a big flat change step by step. What is not decomposable is ho
 must be held simultaneously: an `INVARIANT:` on the path, the concurrency semaphore, the
 audio pipeline ordering, or a device-placement decision. Any of those → Opus regardless of
 file count. Pure volume without invariants → Sonnet. Mechanical/cosmetic → Haiku.
+
+## Plans
+
+A plan file lives in `plans/`, in the shape of `plans/TEMPLATE.md`. L always has one; M when the
+work will not finish in this session or the user asks for a plan.
+
+**Every M or L plan file gets a `plan-reviewer` round before it is handed to the user.** The
+dispatch protocol is at the end of `.claude/agents/plan-reviewer.md`. The user has approved
+starting this agent, so do not ask each time. Before implementing a plan with no `review:` line
+in `## Decisions`, say so and offer the round.
+
+## Session size
+
+A hook warns once at ~150k tokens of context and once at ~200k; it never blocks. At 150k finish
+the current step, and unless the remainder is short, hand off. At 200k start nothing new. The
+handoff is the plan's `## Progress` (or done / next / files in chat) plus the exact prompt for
+the new session.
 
 ## Review gate
 
@@ -49,6 +66,12 @@ return date and a baseline.
 2. Full diff — incomplete guards, duplicated literals, leftover debug logging.
 3. Grep old names after renames.
 4. `ruff check app/` and the test suite (`.claude/rules/testing.md`).
+
+## Findings outside the task
+
+A defect or deferred check noticed along the way and not fixed now goes to `plans/BACKLOG.md`
+(format in its header) BEFORE the final reply, and the reply names the added lines. Chat is not
+storage. Skip what is already there and what has no concrete defect or scenario.
 
 ## Error recovery — escalate per failed attempt
 

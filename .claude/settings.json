@@ -46,6 +46,24 @@
             "command": "python3 \"${CLAUDE_PROJECT_DIR}/.claude/scripts/agent_hooks.py\" format"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/.claude/scripts/agent_hooks.py\" context"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/.claude/scripts/agent_hooks.py\" context"
+          }
+        ]
       }
     ],
     "SessionStart": [

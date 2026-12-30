@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Хуки Claude Code: `agent_hooks.py guard|rules|format|backlog`, проверка — `--self-test`.
+"""Хуки Claude Code: `agent_hooks.py guard|rules|format|backlog|context`, проверка — `--self-test`.
 
 Контракт: данные приходят JSON-ом на stdin; отказ = stderr + код 2;
 совет агенту = hookSpecificOutput.additionalContext на stdout + код 0.
@@ -40,7 +40,24 @@ SCOPED_RULES = (
 )
 SHELL_WRITE = re.compile(r"\bsed\s+[^;&|\n]*-i|\btee\s|>\s*\S*app/|write_text\(|open\([^)\n]*,\s*['\"][wa]")
 ITEM = re.compile(r"^- (\d{4}-\d{2}-\d{2}) · ")
-RETURN_DATE = re.compile(r"Return no earlier than (\d{4}-\d{2}-\d{2})")
+RETURN_DATE = re.compile(r"Return no earlier than (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?= UTC))?)")
+
+# WHY: абсолютные токены, не доля окна. Замер 2026-12-30: из 12 сессий проекта 7 перевалили за 150k,
+# 3 за 200k, а новая сессия начинается с ~41k, то есть дальше каждый вызов перечитывает лишние 100k+.
+CONTEXT_SOFT = 150_000
+CONTEXT_HARD = 200_000
+TRANSCRIPT_TAIL = 256 * 1024
+CONTEXT_AGENT = {
+    "soft": "Context ~{k}k >= 150k. A short remainder: finish here. Otherwise finish the current step, then hand off: "
+    "update the plan's `## Progress` (no plan: done / next / files in chat) and give the user the exact prompt "
+    "for a new session.",
+    "hard": "Context ~{k}k >= 200k. Do not start a new step: write the handoff now (plan `## Progress`, or "
+    "done / next / files in chat) and give the user the exact prompt for a new session.",
+}
+CONTEXT_USER = {
+    "soft": "Контекст ~{k}k (порог 150k): короткий остаток закончим здесь, длинный лучше перенести в новую сессию.",
+    "hard": "Контекст ~{k}k (порог 200k): пора начинать новую сессию.",
+}
 
 
 def refusal(command: str) -> str | None:
@@ -73,7 +90,7 @@ def scoped_rules(tool_input: dict) -> list[str]:
 
 
 def first_time(session: str, name: str) -> bool:
-    """True один раз за сессию для каждого файла правил."""
+    """True один раз за сессию для каждого имени (файл правил или порог контекста)."""
     latch = Path(tempfile.gettempdir()) / f"stt-rules-{re.sub(r'[^A-Za-z0-9_-]', '_', session)}-{name}"
     if latch.exists():
         return False
@@ -106,18 +123,70 @@ def run_format(payload: dict) -> int:
     return 0
 
 
-def backlog_line(text: str, today: str) -> str:
+def backlog_line(text: str, now: str) -> str:
+    """Строка для старта сессии; `now` — `YYYY-MM-DD HH:MM` в UTC, сравнивается как текст."""
     items = [line for line in text.splitlines() if ITEM.match(line)]
     if not items:
         return ""
-    due = [m.group(1) for line in items if (m := RETURN_DATE.search(line)) and m.group(1) <= today]
-    waiting = [m.group(1) for line in items if (m := RETURN_DATE.search(line)) and m.group(1) > today]
+    due = [m.group(1) for line in items if (m := RETURN_DATE.search(line)) and m.group(1) <= now]
+    waiting = [m.group(1) for line in items if (m := RETURN_DATE.search(line)) and m.group(1) > now]
     line = f"backlog: {len(items)} item(s) in plans/BACKLOG.md, triage: /backlog"
     if due:
         line += f"; DUE NOW: {len(due)} deferred check(s), tell the user"
     if waiting:
         line += f"; next deferred check: {min(waiting)}"
     return line
+
+
+def context_tokens(transcript: Path) -> int | None:
+    """Размер контекста по последнему ответу основной сессии (не субагента)."""
+    with transcript.open("rb") as f:
+        f.seek(max(0, transcript.stat().st_size - TRANSCRIPT_TAIL))
+        lines = f.read().decode(errors="replace").splitlines()
+    for line in reversed(lines):
+        if '"usage"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:  # хвост файла может начаться с середины строки
+            continue
+        if entry.get("type") != "assistant" or entry.get("isSidechain"):
+            continue
+        usage = entry["message"]["usage"]
+        keys = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        return sum(usage.get(key) or 0 for key in keys)
+    return None
+
+
+def context_level(tokens: int) -> str | None:
+    if tokens >= CONTEXT_HARD:
+        return "hard"
+    return "soft" if tokens >= CONTEXT_SOFT else None
+
+
+def run_context(payload: dict) -> int:
+    """Предупреждает о большом контексте, по разу за сессию на каждый порог; ничего не блокирует."""
+    transcript = Path(str(payload.get("transcript_path") or ""))
+    # WHY: внутри субагента путь ведёт к транскрипту основной сессии, и совет ушёл бы не тому агенту.
+    if payload.get("agent_id") or not transcript.is_file():
+        return 0
+    tokens = context_tokens(transcript) or 0
+    level = context_level(tokens)
+    session = str(payload.get("session_id"))
+    if not level or not first_time(session, f"context-{level}"):
+        return 0
+    if level == "hard":
+        first_time(session, "context-soft")  # после сжатия контекста мягкий порог уже не нужен
+    k = round(tokens / 1000)
+    output = {"hookEventName": payload["hook_event_name"], "additionalContext": CONTEXT_AGENT[level].format(k=k)}
+    print(json.dumps({"systemMessage": CONTEXT_USER[level].format(k=k), "hookSpecificOutput": output}))
+    return 0
+
+
+def newest_transcript_tokens() -> int | None:
+    """Проверка на настоящем транскрипте: переименованное поле usage иначе молча выключит хук."""
+    folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(ROOT))
+    return context_tokens(max(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime))
 
 
 def self_test() -> int:
@@ -158,9 +227,14 @@ def self_test() -> int:
         ("rules: bash write", scoped_rules({"command": "sed -i '' s/a/b/ app/routes.py"}) == ["api.md"]),
         ("rules: bash read", scoped_rules({"command": "cat app/core/x.py"}) == []),
         ("rules: unrelated", scoped_rules({"file_path": "/r/server.py"}) == []),
-        ("backlog: due", "DUE NOW: 1" in backlog_line(item, "2026-01-05")),
-        ("backlog: waiting", "next deferred check: 2026-01-05" in backlog_line(item, "2026-01-04")),
-        ("backlog: empty", backlog_line("# Backlog", "2026-01-01") == ""),
+        ("backlog: due", "DUE NOW: 1" in backlog_line(item, "2026-01-05 14:00")),
+        ("backlog: waiting", "next deferred check: 2026-01-05 14:00" in backlog_line(item, "2026-01-05 13:59")),
+        ("backlog: date only", "DUE NOW: 1" in backlog_line(item.replace(" 14:00 UTC", ""), "2026-01-05 00:00")),
+        ("backlog: empty", backlog_line("# Backlog", "2026-01-01 00:00") == ""),
+        ("context: below", context_level(CONTEXT_SOFT - 1) is None),
+        ("context: soft", context_level(CONTEXT_SOFT) == "soft"),
+        ("context: hard", context_level(CONTEXT_HARD) == "hard"),
+        ("context: real transcript", bool(newest_transcript_tokens())),
     ]
     failed = [name for name, ok in checks if not ok]
     print("\n".join(failed) or f"self-test: {len(checks)} cases ok")
@@ -172,7 +246,9 @@ def main() -> int:
     if mode == "--self-test":
         return self_test()
     if mode == "backlog":
-        line = backlog_line(BACKLOG.read_text(encoding="utf-8"), datetime.date.today().isoformat())
+        line = backlog_line(
+            BACKLOG.read_text(encoding="utf-8"), f"{datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M}"
+        )
         if line:
             print(line)
         return 0
@@ -181,6 +257,8 @@ def main() -> int:
         return run_rules(payload)
     if mode == "format":
         return run_format(payload)
+    if mode == "context":
+        return run_context(payload)
     if mode == "guard":
         reason = refusal(str((payload.get("tool_input") or {}).get("command") or ""))
         if reason:

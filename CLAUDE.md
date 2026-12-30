@@ -4,7 +4,7 @@ Local, OpenAI-compatible speech recognition API service. Supports multiple ASR b
 
 **Development rules and coding standards: see `RULES.md`**
 
-**Agent language: always think and respond in English, regardless of the user's language.**
+**Agent language: chat replies to the user in Russian; files (rules, plans, docs, commit messages) in English; code comments and docstrings in Russian.**
 
 ## Tech Stack
 
