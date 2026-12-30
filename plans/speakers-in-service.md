@@ -222,3 +222,8 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
     (`requirements-torch.txt`), the other packages use a pip cache mount. A cache mount alone is not enough: BuildKit on orange drops cache mounts over
     1.287 GB after 48 h unused. Not proven: only `docker build --check` passed. The first build with it still downloads everything, and needs disk space:
     `/` on orange had 25 GB free, and below 18.63 GB BuildKit starts to drop its cache. `f4f2c06a53b8` comes from the previous `Dockerfile`.
+- 2026-12-30 · **The stand now sees both cards**, at the user's request, as prod will: `gigaam` on GPU 0, `speakers` on GPU 1 (`device_id` 1). Time after warm-up, 60 s / 9.4 min:
+  pilot 0.84-0.93 / 5.9-6.0 s; new on one card 0.56-0.61 / 4.3-4.4 s; new on two cards 0.41-0.43 / 3.4-3.6 s. `rec1.m4a` against the pilot: 0.9971 by word and
+  speaker, 11 speakers in both, 4 words differ; repeated runs of each service are identical.
+  - Builder with its cache on `/home` (approved by the user): container `stt-buildkitd` (privileged, storage `/home/serge/buildkit`, limit 100 GB), scripts
+    `builder.sh`, `build-test.sh` in `~/stt-speakers`; use it as `docker buildx build --builder stt`. No Docker image or layer was deleted, the user wants them kept.
