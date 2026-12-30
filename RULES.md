@@ -32,6 +32,7 @@ edit). One concept = one file; pointers, not restatement.
 - `/retro` — session retrospective; writes a lesson only when a trigger fired.
 - `/reality-audit` — verify these docs against the code and prod (~monthly).
 - `/backlog` — triage `plans/BACKLOG.md`, or add a line to it.
+- `/concept` — examine a feature idea, write or maintain its concept in `docs/features/`.
 
 ## Agents (`.claude/agents/`)
 
