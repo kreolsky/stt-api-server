@@ -35,7 +35,7 @@ SCP_TO_ORANGE = re.compile(r"\bscp\s+([^;&|\n]*?)\s\S*(?:orange|10\.10\.1\.20):\
 
 SCOPED_RULES = (
     (re.compile(r"\bapp/audio\.py"), "audio.md"),
-    (re.compile(r"\bapp/(?:backends/|(?:config|catalog|engine|transcript)\.py)"), "transcribers.md"),
+    (re.compile(r"\bapp/(?:(?:backends|speakers)/|(?:config|catalog|engine|transcript)\.py)"), "transcribers.md"),
     (re.compile(r"\bapp/(?:api/|(?:main|pipeline|tasks|history|log)\.py)"), "api.md"),
 )
 SHELL_WRITE = re.compile(r"\bsed\s+[^;&|\n]*-i|\btee\s|>\s*\S*app/|write_text\(|open\([^)\n]*,\s*['\"][wa]")

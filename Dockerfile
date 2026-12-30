@@ -30,10 +30,19 @@ RUN python3.12 -m venv $VIRTUAL_ENV
 
 WORKDIR /app
 
+# WHY: torch с библиотеками CUDA — несколько гигабайт. В своём слое он не качается заново, когда меняются
+# остальные пакеты. Версии его мелких зависимостей приводит к constraints.txt следующая установка.
+COPY requirements-torch.txt ./
+RUN pip install --no-cache-dir -r requirements-torch.txt
+
 # WHY: constraints.txt закрепляет транзитивные зависимости — без него каждая пересборка
 # молча берёт их новые версии. При обновлении пакета менять оба файла.
 COPY requirements.txt constraints.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
+# WHY: этот кэш pip остаётся на хосте сборки, в образ не попадает. Для torch не годится: BuildKit
+# удаляет кэши больше 1,3 ГБ, которые не использовались двое суток.
+# WHY: sed убирает torch — пакеты по прямой ссылке pip скачивает заново, даже если они уже установлены.
+RUN --mount=type=cache,target=/root/.cache/pip sed -i '/^-r requirements-torch.txt$/d' requirements.txt \
+    && pip install -r requirements.txt -c constraints.txt
 
 COPY --from=tinyasr /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr.so
 COPY --from=ffmpeg /ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg

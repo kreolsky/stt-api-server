@@ -168,4 +168,54 @@ def test_submit_passes_options_and_language(tmp_path, fake_backends):
     for language in (None, "", "kk"):
         model.submit(pcm, language, True, "id", 0.0).result(5)
     options = {"head": "e2e"}
-    assert model.engine._backend.calls == [("ru", True, options), ("ru", True, options), ("kk", True, options)]
+    assert model.backend.calls == [("ru", True, options), ("ru", True, options), ("kk", True, options)]
+
+
+SPEAKERS = {
+    "enabled": False,
+    "weights_path": "/weights",
+    "device_id": 1,
+    "max_audio_hours": 3,
+    "models": {"gigaam-speakers": "gigaam"},
+}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"speakers": None},
+        {"speakers": {**SPEAKERS, "typo": 1}},
+        {"speakers": {**SPEAKERS, "max_audio_hours": 0}},
+        {"speakers": {**SPEAKERS, "models": {}}},
+        {"speakers": {**SPEAKERS, "models": {"x": 1}}},
+        {"speakers": {**SPEAKERS, "models": {"x": "no-such-model"}}},
+        {"speakers": {**SPEAKERS, "models": {"x": "whisper-1"}}},
+        {"speakers": {**SPEAKERS, "models": {"x": "gigaam", "y": "x"}}},
+        {"speakers": {**SPEAKERS, "enabled": True, "models": {"x": "gigaam-multilingual"}}},
+        {"speakers": {**SPEAKERS, "models": {"tinyasr": "gigaam"}}},
+        {"speakers": {**SPEAKERS, "models": {"whisper-1": "gigaam"}}},
+        {"speakers": SPEAKERS, "default_model": "gigaam-speakers"},
+        {
+            "speakers": SPEAKERS,
+            "engines": {**RAW["engines"], "speakers": RAW["engines"]["multi"] | {"models": {"z": {}}}},
+        },
+    ],
+)
+def test_bad_speakers_section_is_refused(tmp_path, fake_backends, changes):
+    with pytest.raises(ConfigError):
+        Catalog(_load(tmp_path, {**RAW, **changes}))
+
+
+def test_alias_may_point_to_a_speaker_model(tmp_path, fake_backends):
+    Catalog(_load(tmp_path, {**RAW, "speakers": SPEAKERS, "aliases": {"alias": "gigaam-speakers"}}))
+
+
+def test_speaker_model_needs_a_working_base(tmp_path, fake_backends, monkeypatch, caplog):
+    disabled = {**SPEAKERS, "models": {"x": "gigaam-multilingual"}}
+    assert "x" not in Catalog(_load(tmp_path, {**RAW, "speakers": disabled})).models
+
+    monkeypatch.setattr(catalog_module, "Worker", lambda build: object())
+    enabled = {**SPEAKERS, "enabled": True, "models": {"x": "tinyasr"}}
+    raw = {**_changed("engines.tiny.variant", "broken"), "speakers": enabled}
+    assert "x" not in Catalog(_load(tmp_path, raw)).models
+    assert "Модель 'x' недоступна: не загрузилась модель 'tinyasr'" in caplog.text

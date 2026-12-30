@@ -1,16 +1,13 @@
-"""Движок: загруженная модель, один постоянный рабочий поток и ограниченная очередь заданий."""
+"""Движок: один постоянный рабочий поток и ограниченная очередь заданий."""
 
 import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any
-
-from .audio import PcmFile
-from .backends.base import Backend
-from .transcript import Transcript
 
 logger = logging.getLogger("app.engine")
 
@@ -24,31 +21,30 @@ class EngineStoppedError(RuntimeError):
 
 
 @dataclass(frozen=True, eq=False)
-class Job:
+class Job[T]:
+    """work — вызов модели, выполняется в потоке движка; duration — длина аудио в секундах, для журнала."""
+
     request_id: str
     model: str
-    pcm: PcmFile
-    language: str | None
-    words: bool
-    options: dict[str, Any]
+    work: Callable[[], T]
+    duration: float
     decode_seconds: float
-    future: Future[Transcript] = field(default_factory=Future)
+    future: Future[T] = field(default_factory=Future)
     queued_at: float = field(default_factory=time.monotonic)
 
 
 class Engine:
     """
-    Выполняет задания бэкенда по одному, в порядке поступления.
+    Выполняет задания по одному, в порядке поступления.
 
     Отмена: future.cancel() убирает ждущее задание; начатое остановить нельзя, оно дорабатывает до конца.
     Файлы запроса удалять из future.add_done_callback: он сработает, только когда задание их уже не читает.
     """
 
-    def __init__(self, name: str, backend: Backend, max_queue: int) -> None:
+    def __init__(self, name: str, max_queue: int) -> None:
         self.name = name
-        self._backend = backend
         self._max_queue = max_queue
-        self._waiting: deque[Job] = deque()
+        self._waiting: deque[Job[Any]] = deque()
         self._changed = threading.Condition()
         self._stopping = False
         self._started_at: float | None = None
@@ -65,7 +61,7 @@ class Engine:
         started_at = self._started_at
         return None if started_at is None else time.monotonic() - started_at
 
-    def submit(self, job: Job) -> Future[Transcript]:
+    def submit[T](self, job: Job[T]) -> Future[T]:
         """Ставит задание в очередь; QueueFullError или EngineStoppedError, если оно не принято."""
         with self._changed:
             if self._stopping:
@@ -94,12 +90,12 @@ class Engine:
         self._thread.join(timeout)
         return not self._thread.is_alive()
 
-    def _forget(self, job: Job) -> None:
+    def _forget(self, job: Job[Any]) -> None:
         with self._changed:
             if job in self._waiting:
                 self._waiting.remove(job)
 
-    def _next(self) -> Job | None:
+    def _next(self) -> Job[Any] | None:
         """Следующее задание; None — движок остановлен."""
         with self._changed:
             self._changed.wait_for(lambda: self._waiting or self._stopping)
@@ -110,22 +106,23 @@ class Engine:
             if job.future.set_running_or_notify_cancel():
                 self._run(job)
 
-    def _run(self, job: Job) -> None:
+    def _run(self, job: Job[Any]) -> None:
         started_at = self._started_at = time.monotonic()
-        result: Transcript | None = None
+        result: Any = None
         error: Exception | None = None
         try:
-            result = self._backend.transcribe(job.pcm, job.language, job.words, job.options)
+            result = job.work()
         except Exception as e:
             error = e
-            logger.exception("Запрос %s: ошибка распознавания моделью '%s'", job.request_id, job.model)
+            logger.exception("Запрос %s: ошибка движка '%s', модель '%s'", job.request_id, self.name, job.model)
         finished_at = time.monotonic()
         self._started_at = None
         logger.info(
-            "Запрос %s: модель %s, аудио %.1f с, декодирование %.2f с, очередь %.2f с, распознавание %.2f с%s",
+            "Запрос %s: движок %s, модель %s, аудио %.1f с, декодирование %.2f с, очередь %.2f с, выполнение %.2f с%s",
             job.request_id,
+            self.name,
             job.model,
-            job.pcm.duration,
+            job.duration,
             job.decode_seconds,
             started_at - job.queued_at,
             finished_at - started_at,

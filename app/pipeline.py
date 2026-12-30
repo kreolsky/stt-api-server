@@ -1,4 +1,4 @@
-"""Путь запроса: файл → PCM → очередь движка → Transcript. Общий для синхронных и асинхронных запросов."""
+"""Путь запроса: файл → PCM → очередь движков → Transcript. Общий для синхронных и асинхронных запросов."""
 
 import asyncio
 import logging
@@ -6,13 +6,15 @@ import shutil
 import tempfile
 import time
 import uuid
+from collections.abc import Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
-from .audio import Decoder
+from .audio import AudioError, Decoder
 from .catalog import Catalog, Model
+from .speakers.assembly import build_utterances
 from .transcript import Transcript
 
 logger = logging.getLogger("app.pipeline")
@@ -24,13 +26,13 @@ class TranscriptionTimeoutError(RuntimeError):
 
 @dataclass(frozen=True)
 class Submission:
-    """Запрос, принятый в очередь движка."""
+    """Запрос, принятый в очередь; jobs — его задания во всех движках."""
 
     request_id: str
     model: Model
     duration: float
     started_at: float
-    future: Future[Transcript]
+    jobs: tuple[Future[Any], ...]
 
 
 class Pipeline:
@@ -44,9 +46,13 @@ class Pipeline:
         self._stop_deadline: float | None = None
         self._work_dir = Path(tempfile.mkdtemp(prefix="stt-"))
 
-    async def submit(self, file: BinaryIO, model: Model, language: str | None, words: bool) -> Submission:
+    async def submit(
+        self, file: BinaryIO, model: Model, language: str | None, words: bool, counts: dict[str, int]
+    ) -> Submission:
         """
-        Декодирует файл и ставит его в очередь модели.
+        Декодирует файл и ставит его в очередь модели, а для модели с говорящими — и в очередь диаризации.
+
+        counts — ограничения на число говорящих, см. Worker.diarize; обычной модели не нужны.
 
         Raises:
             AudioError, QueueFullError, EngineStoppedError: см. Decoder и Engine.
@@ -54,6 +60,8 @@ class Pipeline:
         request_id = uuid.uuid4().hex[:12]
         started_at = time.monotonic()
         folder = Path(tempfile.mkdtemp(prefix=f"{request_id}-", dir=self._work_dir))
+        diarization = model.diarization
+        jobs: list[Future[Any]] = []
         try:
             source = folder / "input"
             await asyncio.to_thread(_copy, file, source)
@@ -61,24 +69,42 @@ class Pipeline:
             pcm = await asyncio.wrap_future(self._decoder.submit(source, folder / "pcm"))
             source.unlink()
             decode_seconds = time.monotonic() - decode_started_at
-            future = model.submit(pcm, language, words, request_id, decode_seconds)
+            if diarization is not None and pcm.duration > diarization.max_audio_hours * 3600:
+                raise AudioError(f"Audio is longer than {diarization.max_audio_hours:g} hours")
+            jobs.append(model.submit(pcm, language, words or diarization is not None, request_id, decode_seconds))
+            if diarization is not None:
+                jobs.append(diarization.submit(pcm, counts, model.name, request_id, decode_seconds))
         except BaseException:
-            _remove(folder)
+            _cancel(jobs)
             raise
-        # INVARIANT: файлы принятого запроса удаляет завершение задания, а не уход клиента или таймаут.
-        # Why: начатое задание не остановить, оно ещё читает PCM.
-        future.add_done_callback(lambda _: _remove(folder))
-        return Submission(request_id, model, pcm.duration, started_at, future)
+        finally:
+            # INVARIANT: папку удаляет завершение последнего принятого задания, а не уход клиента, таймаут или отказ.
+            # Why: начатое задание не остановить, оно ещё читает PCM.
+            _remove_after(jobs, folder)
+        return Submission(request_id, model, pcm.duration, started_at, tuple(jobs))
+
+    async def result(self, submission: Submission) -> Transcript:
+        """Ждёт все задания запроса; сбой одного или отмена ожидания отменяет остальные."""
+        try:
+            transcript, *turns = await asyncio.gather(*map(asyncio.wrap_future, submission.jobs))
+        except BaseException:
+            _cancel(submission.jobs)
+            raise
+        if submission.model.diarization is None:
+            return transcript
+        return replace(transcript, utterances=build_utterances(transcript.words, *turns))
 
     async def wait(self, submission: Submission) -> Transcript:
-        """Ждёт результат не дольше таймаута; ждущее в очереди задание по таймауту отменяется."""
-        result = asyncio.wrap_future(submission.future)
-        done, _ = await asyncio.wait({result}, timeout=self._timeout_s)
-        if not done:
-            result.cancel()
+        """То же, что result, но не дольше таймаута: по нему ждущие в очереди задания отменяются."""
+        # WHY: не wait_for — его TimeoutError не отличить от TimeoutError самой модели.
+        try:
+            async with asyncio.timeout(self._timeout_s) as limit:
+                return await self.result(submission)
+        except TimeoutError as e:
+            if not limit.expired():
+                raise
             logger.error("Запрос %s: нет результата за %s с", submission.request_id, self._timeout_s)
-            raise TranscriptionTimeoutError(f"Transcription timed out after {self._timeout_s:g}s")
-        return result.result()
+            raise TranscriptionTimeoutError(f"Transcription timed out after {self._timeout_s:g}s") from e
 
     def stop(self) -> None:
         """Отклоняет ждущие и новые задания; начатые дорабатывают, см. close."""
@@ -102,6 +128,24 @@ class Pipeline:
 def _copy(file: BinaryIO, target: Path) -> None:
     with target.open("wb") as output:
         shutil.copyfileobj(file, output, 1024 * 1024)
+
+
+def _cancel(jobs: Sequence[Future[Any]]) -> None:
+    for job in jobs:
+        job.cancel()
+
+
+def _remove_after(jobs: Sequence[Future[Any]], folder: Path) -> None:
+    """Удаляет папку, когда завершено или отменено последнее из заданий; без заданий — сразу."""
+    if not jobs:
+        _remove(folder)
+
+    def check(_: Future[Any]) -> None:
+        if all(job.done() for job in jobs):
+            _remove(folder)
+
+    for job in jobs:
+        job.add_done_callback(check)
 
 
 def _remove(folder: Path) -> None:

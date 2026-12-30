@@ -1,0 +1,146 @@
+# Emotion of each speaker turn
+
+**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, not started; waits for `feat/speakers` in prod
+
+## Intent
+
+- In a transcript with speakers, a client can also get the emotion of each turn, as the GigaAM emotion model gives it.
+- Only for models with speakers; the audio is divided by the turns of the speakers.
+- It works through the router too, not only on port 5042. The router also passes the number of speakers.
+
+## Read first
+
+- `app/pipeline.py:49` (`submit`), `:86` (`result`): jobs of one request, the folder INVARIANT, `build_utterances(transcript.words, *turns)`.
+- `app/engine.py:36` (`Engine`): one thread, bounded queue, what `cancel` and `stop` do.
+- `app/catalog.py:29` (`Diarization`), `:69` (`Catalog.__init__`), `:121` (`_load_speakers`): the pattern to repeat.
+- `app/api/speakers.py`, `app/api/formats.py` (`_diarized_segment`), `app/transcript.py` (`Utterance`).
+- `app/backends/gigaam.py`: the INVARIANT that cuDNN is off, and `_MIN_AUDIO_S`.
+- `tests/test_speakers_api.py`: stubs over a real uvicorn; the new tests extend it.
+- `plans/speakers-in-service.md`, `## Progress`: the stand on orange (`~/stt-speakers`, port 5043).
+
+## Facts, measured 2026-12-30
+
+Throwaway container from `whisper-api:latest`, GPU 1; scripts, weights and logs in `orange:~/bench/emotion`.
+
+- `gigaam.load_model("emo")` gives a separate model: 484 MB of weights, four probabilities with the sum 1: `angry`, `sad`, `neutral`, `positive`.
+- A tensor given to the model directly returns what `get_probs(file)` returns (largest difference 1.5e-7 on 76 fragments), in 2.9 s instead of 6.3 s:
+  38 ms per fragment, 654 MB of GPU memory. The working call is `direct()` in `scripts/emo2.py`.
+- RESD test set (acted Russian speech), 198 clips that map to the four classes: 53 % right. Found: neutral 34/38, angry 25/44, positive 38/84,
+  **sad 7/32**. A label other than neutral is right in 70 of 89 cases. With a probability above 0.9 the label is right in 60 %.
+- Three real calls, 279 fragments: 244 neutral, 32 positive, 2 angry, 1 sad. No manual markup, so accuracy there is unknown.
+  Fragments of 0.3-0.4 s («угу», «себе») got `positive` ≥ 0.97.
+
+## Decisions
+
+The user's: only models with speakers, divided by speaker turns; available through the router, together with the number of speakers; emotions are kept in history (7). The rest is the author's.
+
+**1. Request:** `include[]=emotion` (also `include=emotion`) with `response_format=diarized_json`. Without it answers do not change.
+
+| Case | Answer |
+|---|---|
+| emotion, model without speakers | 400, `param` = `include` |
+| emotion, `response_format` other than `diarized_json` | 400, `include` |
+| emotion is not configured or did not load | 400, `include`, the message says it is not available |
+| any other value of `include` (the OpenAI SDK may send `logprobs`) | ignored, as today |
+
+The docstring of `refuse_diarized` says that an ordinary model ignores the other speaker parameters; the first row changes that, so change it too.
+
+**2. Answer:** a segment gets one more field. A turn shorter than 1 s has no field: there the model is confidently wrong. Compare this limit and
+the 10 s one in whole milliseconds, `round(x * 1000)`: in floats some exact one-second turns come out shorter (`2.3 - 1.3`).
+
+```json
+{"type": "transcript.text.segment", "id": "seg_3", "speaker": "B", "start": 12.4, "end": 15.1, "text": "...",
+ "emotion": {"angry": 0.91, "sad": 0.0, "neutral": 0.08, "positive": 0.0}}
+```
+
+All four numbers, rounded to 3 digits, and no "winner": the probabilities are not calibrated, so the client picks the threshold.
+
+**3. One rating per turn.** A turn over 10 s is cut into equal parts of at most 10 s, and the field is their mean. The measurements used the same cut.
+The price: a short outburst inside a long monologue is smoothed out.
+
+**4. A third engine, `emotion`, whose job waits for the other two.** The turns exist only after recognition and diarization. The job is queued
+together with them, and its `work` takes `.result()` of both futures, builds the utterances and rates them. So the file lifetime, cancellation,
+full queue and shutdown keep working through the `jobs` tuple. The waiting thread delays nobody but later emotion requests, and those
+wait for the same diarization queue anyway. Ordinary requests and speaker requests without `include` never enter this engine.
+Side effects, accepted: `running_seconds` in `/health` and the time in the log line include the waiting; an async task may
+show `running` while its other jobs are still queued; a failed recognition is logged by two engines; after a timeout the waiting job
+still rates the whole recording if the other two had started; otherwise it ends with a logged `CancelledError`.
+
+**5. The model runs in the service process,** not in the child: like recognition, it is GigaAM and works with cuDNN off. Turn that flag off in the new module too, with
+a reference to the INVARIANT in `app/backends/gigaam.py`. Read the PCM through `np.memmap`: three hours are about 690 MB. Fragments go one by one: padding a batch would change the mean over time.
+
+**6. Config:** an optional section; without it nothing is loaded. `emotion.enabled` without enabled `speakers`, or an engine named `emotion`, stops the start.
+
+```json
+"emotion": { "enabled": true, "device_id": 1 }
+```
+
+If the weights fail to load, the service starts, `failed_engines` lists `emotion`, and speaker models work without it.
+If diarization itself did not load, the emotion model is not loaded either.
+
+**7. History** (confirmed by the user on 2026-12-30) keeps the emotions of requests that asked for them, for the usual 30 days: the record is the same `diarized_json`.
+
+**8. Router** (`../llm-api-gateway`, runs on host `docker` as `~/docker/server-ai-api`). Today it drops `include` silently: `src/api/main.py:274` declares a
+fixed set of form fields, `src/services/transcription_service.py:73` forwards four of them. It will accept `include[]` and `include` and send every value on as `include[]`,
+knowing nothing about emotions. The same for `num_speakers`, `min_speakers`, `max_speakers`: they are dropped today, and will be sent on as the strings
+the client gave, because the service checks them itself (`app/api/speakers.py`). Without all of these the request to the provider stays byte for byte in the same fields. The answer already passes through as is.
+The second instance, `server-ai-api-ext`, publishes no speaker model, so it needs no change; it gets this code with its next release.
+
+review: r1 — 1 blocker, 1 unreached goal and 6 nits applied, 0 dropped; r2 — clean, 2 nits applied; the router part (decision 8, step 6, Validation 7) was added later at the user's word and not reviewed
+
+## Risks
+
+- **Until step 6 the router drops `include` silently,** with 200 and no field: do not announce the feature to its clients before that.
+- **The numbers look more certain than they are.** README must say: a hint, sadness is mostly missed, a neutral rating does not mean calm speech.
+- **A wrong speaker gives a wrong owner of the emotion.** Nothing here corrects that.
+- **GPU 1 is shared:** 8.7 GB was free on 2026-12-30; check `nvidia-smi` before each start.
+- **Time:** three hours give roughly 1500 fragments, about 60 s on top of the measured 108 s; the sync limit is 300 s.
+
+## Order
+
+Start only when `feat/speakers` is merged into `dev` and runs in prod (its step 7). Work in `dev`.
+
+1. **Rating.** `app/speakers/emotion.py`: class `EmotionRater(device_id)` with `rate(pcm, utterances) -> list[Utterance]`; torch and gigaam are imported in the
+   constructor, as in `GigaAMBackend`. `Utterance` gets `emotion: dict[str, float] | None = None`. The cutting into parts is a separate
+   function without torch. Tests: 0.9 s, 1 s, 10 s, 10.1 s; a turn that ends past the end of the file; the mean.
+2. **Service.** `EmotionConfig` in `app/config.py`; engine, name checks and failed load in `app/catalog.py`; in `app/pipeline.py` the third job, and `result` takes the utterances
+   from it (today's `*turns` would pass three arguments to `build_utterances`). `include` is read from the raw form in
+   `app/api/speakers.py`; `_diarized_segment` adds the field. Tests with a stub: every row of decision 1; unchanged answer without `include`; failed
+   recognition, failed diarization, failed rating → 500; full third queue → 503 (hold the emotion stub and leave the diarization stub free, otherwise the second queue refuses first); timeout; the folder is deleted in each case; shutdown while the rating waits.
+3. **`/review`, then Validation on the stand.** First give the stand a weights directory of its own: it mounts prod's `~/.cache/gigaam` read-only, and `emo.ckpt` is
+   not there. Copy `v4_rnnt*`, `vad.ckpt` and `~/bench/emotion/weights/emo.ckpt` into `~/stt-speakers/gigaam-cache`, change that mount in `~/stt-speakers/compose.yml`
+   (keep `:ro`), add the `emotion` section to its config, copy the code into `src/` by `rsync` (recipe: `plans/speakers-in-service.md`, Progress, step 2),
+   apply with `docker compose up -d`. After a later change of the config or of a weights file: `docker restart`.
+4. **README and concept:** the parameter, its limits from Risks; in `docs/features/paralinguistics-concept.md` add the measured accuracy and
+   correct "Весов `emo` в кэше на orange нет" after step 5.
+5. **Prod, on the user's word.** `cp ~/bench/emotion/weights/emo.ckpt ~/.cache/gigaam/` on orange (otherwise the first start downloads it), the `emotion` section in
+   `config.orange.json`, push, then `restart` by the `/deploy` skill: no new dependencies, so no image build.
+   Rollback: remove the section and restart.
+6. **Router, on the user's word.** After step 5 and after `stt/gigaam/speakers` points to the provider `transcriber` (step 8 of `plans/speakers-in-service.md`): the pilot on 5053
+   ignores `include`. Read `CLAUDE.md` and `RULES.md` of `../llm-api-gateway` first and work in its `dev`. Change the two files of decision 8; unit tests: `include[]` once and
+   twice, `include`, each of the three counts, a bad count passed on unchanged, none of them. Its full unit suite, then `/review`. Deploy to the main instance as recorded in `plans/service-layer-v2.md`, Progress, "Router fix
+   deployed"; keep the previous `src/` for rollback. See first what else `dev` would ship. Then Validation 7.
+
+## Not doing
+
+- Emotions for models without speakers, in `json`, `text` or subtitles; a label or threshold chosen by the service.
+- Laughter, sighs, pauses, pace, loudness (see the concept); a mood of the whole recording.
+- Changes in clients: Lore sends only `file` and `model`, so it will not get emotions
+  until it asks for them and for `diarized_json` itself.
+
+## Validation
+
+The agent runs it on the stand on orange, 30-40 requests in total, and quotes the output.
+
+1. `rec1.m4a`, `rec2.m4a`, `rec3.m4a` from `~/bench/diarization/audio` with `include[]=emotion`: the segments without the new field equal the answer without `include`; every
+   turn of 1 s or longer has four numbers with the sum 1 ± 0.002, every shorter one has no field. Repeat one recording as mp3, opus and 3gp.
+2. Independent check: for ten turns of `rec1`, up to 10 s long, cut them with `ffmpeg` and call the library's own `get_probs`; the difference is at most 0.02.
+3. Time with and without `include` for the three recordings; expected about 4 s more per 10 minutes. `gigaam` on a short file meanwhile answers as before.
+4. `~/stt-speakers/val/long3h.m4a`, sync: 200 within 300 s; memory of both cards before and after.
+5. The refusals of decision 1; a start with a failed load (`emo.ckpt` renamed in `~/stt-speakers/gigaam-cache`, never in prod's cache): `failed_engines` has `emotion`, speakers work.
+6. The OpenAI SDK with `include=["emotion"]` returns `TranscriptionDiarized`, and the field is readable on a segment.
+7. Through the router, `stt/gigaam/speakers`: `diarized_json` with `include[]=emotion` gives the same segments and emotions as port 5042; without `include` the same answer as
+   before; `include[]=emotion` with `json` gives the client a 400 with the message of the service; `stt/gigaam` still answers.
+   `num_speakers=2` gives the same speakers as port 5042 with it; `num_speakers=0` gives a 400 with the message of the service.
+
+Not proven by this: accuracy on real calls. For that the user would mark 20-30 turns by ear.

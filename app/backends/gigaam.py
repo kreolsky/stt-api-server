@@ -11,6 +11,9 @@ from ..transcript import SENTENCE_END, Segment, Transcript, Word, ms_to_seconds
 
 logger = logging.getLogger("app.backends.gigaam")
 
+# Записи короче (с) не распознаются: ответ — пустой текст.
+_MIN_AUDIO_S = 0.1
+
 # Записи длиннее (с) распознаются кусками через transcribe_longform.
 _LONGFORM_THRESHOLD_S = 25.0
 
@@ -140,9 +143,12 @@ class GigaAMBackend:
             )
 
     def transcribe(self, pcm: PcmFile, language: str | None, words: bool, options: dict[str, Any]) -> Transcript:
-        """Короткая запись — без сегментов, длинная — по сегменту на кусок longform."""
+        """Короткая запись — без сегментов, длинная — по сегменту на кусок longform, короче _MIN_AUDIO_S — пустой текст."""
         code = (language or "").strip().lower()
         tag = code if code in self._languages else None
+        # WHY: на нескольких миллисекундах GigaAM падает (stft).
+        if pcm.duration < _MIN_AUDIO_S:
+            return Transcript("", None, [] if words else None, tag)
         longform = pcm.duration > _LONGFORM_THRESHOLD_S
         if longform:
             heads = self._model.transcribe_longform(

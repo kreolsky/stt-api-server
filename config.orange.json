@@ -44,6 +44,15 @@
             }
         }
     },
+    "speakers": {
+        "enabled": true,
+        "weights_path": "/home/text-generation/models/pyannote-community-1",
+        "device_id": 1,
+        "max_audio_hours": 3,
+        "models": {
+            "gigaam-speakers": "gigaam"
+        }
+    },
     "aliases": {
         "whisper-1": "gigaam",
         "dummy": "gigaam"
