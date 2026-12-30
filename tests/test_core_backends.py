@@ -9,7 +9,7 @@ from app.audio import BYTES_PER_SECOND, PcmFile
 from app.backends import tinyasr
 from app.backends.gigaam import GigaAMBackend
 from app.backends.tinyasr import TinyASRBackend
-from app.transcript import Segment, Word, group_words, join_words
+from app.transcript import Segment, Transcript, Word, group_words, join_words
 
 
 def _raw(text, start=0.0, end=1.0, words=None):
@@ -50,6 +50,14 @@ def test_gigaam_threshold_and_head():
     assert _run(_gigaam(model), 25.01).text == "Длинный."
     assert model.call == ("long", {"word_timestamps": False, "merge_gap": 1.5, "language": None})
     assert _run(_gigaam(model), 1.0, head="raw").text == _run(_gigaam(model), 30.0, head="raw").text == "сырой"
+
+
+def test_gigaam_too_short_audio_skips_the_model():
+    model = FakeGigaAM(short=_raw("Привет.", words=[_raw("Привет.")]))
+    assert _run(_gigaam(model, {"ru"}), 0.0999, language="ru") == Transcript("", None, None, "ru")
+    assert _run(_gigaam(model), 0.01, words=True) == Transcript("", None, [])
+    assert not hasattr(model, "call")
+    assert _run(_gigaam(model), 0.1).text == "Привет."
 
 
 @pytest.mark.parametrize(("language", "tag"), [(" RU ", "ru"), ("en", None), ("", None), (None, None)])
