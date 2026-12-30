@@ -53,6 +53,10 @@
             "gigaam-speakers": "gigaam"
         }
     },
+    "emotion": {
+        "enabled": true,
+        "device_id": 1
+    },
     "aliases": {
         "whisper-1": "gigaam",
         "dummy": "gigaam"
