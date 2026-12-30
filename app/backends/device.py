@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 import torch
 
-logger = logging.getLogger('app.device')
+logger = logging.getLogger('app.backends.device')
 
 
 def resolve_device(model_config: Dict[str, Any]) -> torch.device:

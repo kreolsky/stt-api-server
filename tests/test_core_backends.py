@@ -1,0 +1,209 @@
+"""Чистая логика бэкендов и сборка сегментов. Работают без torch и без библиотек моделей."""
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.audio import BYTES_PER_SECOND, PcmFile
+from app.backends import tinyasr
+from app.backends.gigaam import GigaAMBackend
+from app.backends.tinyasr import TinyASRBackend
+from app.transcript import Segment, Word, group_words, join_words
+
+
+def _raw(text, start=0.0, end=1.0, words=None):
+    return SimpleNamespace(text=text, start=start, end=end, words=words)
+
+
+class FakeGigaAM:
+    """Библиотечная модель с двумя головами; запоминает вызов."""
+
+    def __init__(self, short=None, long=None):
+        self.results = {"short": short, "long": long}
+
+    def _answer(self, kind, kwargs):
+        self.call = (kind, kwargs)
+        return {"e2e": self.results[kind], "raw": SimpleNamespace(text="сырой", words=[], segments=[_raw("сырой")])}
+
+    def transcribe(self, path, **kwargs):
+        return self._answer("short", kwargs)
+
+    def transcribe_longform(self, path, **kwargs):
+        return self._answer("long", kwargs)
+
+
+def _gigaam(model, languages=()):
+    backend = GigaAMBackend.__new__(GigaAMBackend)
+    backend._model, backend._languages = model, set(languages)
+    return backend
+
+
+def _run(backend, duration=1.0, words=False, head="e2e", language=None):
+    return backend.transcribe(PcmFile(Path("x"), duration), language, words, {"head": head})
+
+
+def test_gigaam_threshold_and_head():
+    model = FakeGigaAM(short=_raw("Привет."), long=SimpleNamespace(segments=[_raw("Длинный.")]))
+    assert _run(_gigaam(model), 25.0).text == "Привет."
+    assert model.call == ("short", {"word_timestamps": False, "language": None})
+    assert _run(_gigaam(model), 25.01).text == "Длинный."
+    assert model.call == ("long", {"word_timestamps": False, "merge_gap": 1.5, "language": None})
+    assert _run(_gigaam(model), 1.0, head="raw").text == _run(_gigaam(model), 30.0, head="raw").text == "сырой"
+
+
+@pytest.mark.parametrize(("language", "tag"), [(" RU ", "ru"), ("en", None), ("", None), (None, None)])
+def test_gigaam_language(language, tag):
+    model = FakeGigaAM(short=_raw(""))
+    _run(_gigaam(model, {"ru", "kk"}), language=language)
+    assert model.call[1]["language"] == tag
+
+
+def test_gigaam_short_words_truncate_milliseconds():
+    model = FakeGigaAM(short=_raw("a b", words=[_raw("a", 0.0, 0.57), _raw("b", 0.5796, 1.2)]))
+    result = _run(_gigaam(model), words=True)
+    assert result.segments is None
+    # Старый API отдавал int(секунды * 1000).
+    assert [(round(w.start * 1000), round(w.end * 1000)) for w in result.words] == [
+        (int(0.0 * 1000), int(0.57 * 1000)),
+        (int(0.5796 * 1000), int(1.2 * 1000)),
+    ]
+
+
+def test_gigaam_longform_lowercases_text_and_words_alike():
+    segments = [
+        _raw("Мы пошли", words=[_raw("Мы"), _raw("пошли")]),
+        _raw("  ", words=[]),
+        _raw("— Домой к", words=[_raw("—"), _raw("Домой"), _raw("к")]),
+        _raw("США.", words=[_raw("США.")]),
+        _raw("Потом", words=[_raw("Потом")]),
+    ]
+    result = _run(_gigaam(FakeGigaAM(long=SimpleNamespace(segments=segments))), 60, words=True)
+    assert [s.text for s in result.segments] == ["Мы пошли", "— домой к", "США.", "Потом"]
+    assert result.text == " ".join(w.text for w in result.words) == "Мы пошли — домой к США. Потом"
+
+
+def test_gigaam_unknown_head_is_refused():
+    backend = _gigaam(SimpleNamespace(heads={"e2e": 1, "raw": 1}))
+    backend.variant = "v4_rnnt"
+    backend.check_options({"head": "raw"})
+    for options in ({"head": "x"}, {}, {"head": "raw", "typo": 1}):
+        with pytest.raises(ValueError):
+            backend.check_options(options)
+
+
+class FakeLibrary:
+    """Записывает размер порций; отдаёт слова после finish."""
+
+    def __init__(self):
+        self.pushed, self.ready = [], []
+
+    def tinyasr_file_new(self, models, language, *_):
+        self.language = language
+        return 1
+
+    def tinyasr_file_push(self, handle, audio, samples):
+        assert len(audio) == samples * 4
+        self.pushed.append(samples)
+
+    def tinyasr_file_finish(self, handle):
+        self.ready = [b'[{"text":"Hi","start":0.2,"end":0.9},{"text":",","start":0.9,"end":1.0004,"join":true}]']
+
+    def tinyasr_file_next(self, handle):
+        return self.ready.pop() if self.ready else None
+
+    def tinyasr_file_free(self, handle):
+        self.freed = True
+
+    def tinylid_detect(self, lid, audio, samples, languages, detected, *_):
+        detected.value = b"uk"
+        return 1
+
+
+@pytest.mark.parametrize(("language", "used"), [("ru", b"ru"), (None, b"uk"), ("auto", b"uk")])
+def test_tinyasr_reads_pcm_in_chunks(tmp_path, language, used):
+    path = tmp_path / "pcm"
+    path.write_bytes(bytes(90 * BYTES_PER_SECOND))
+    backend = TinyASRBackend.__new__(TinyASRBackend)
+    backend._lib, backend._models, backend._lid, backend.languages = FakeLibrary(), 1, 1, ["ru", "uk"]
+    result = backend.transcribe(PcmFile(path, 90.0), language, True, {})
+    assert backend._lib.language == used
+    assert backend._lib.pushed == [8000, 60 * 16000, 30 * 16000]
+    assert backend._lib.freed
+    assert result.text == "Hi,"
+    assert result.segments is None
+    assert result.words == [Word("Hi", 0.0, 0.4), Word(",", 0.4, 0.5, join=True)]
+    assert backend.transcribe(PcmFile(path, 90.0), "ru", False, {}).words is None
+
+
+def test_tinyasr_requires_every_setting():
+    settings = {"lib_path": "a", "model_path": "b", "vad_path": "c", "lid_path": "d", "threads": 4}
+    assert set(settings) == set(tinyasr._SETTINGS)
+    for name in settings:
+        with pytest.raises(ValueError, match=name):
+            TinyASRBackend({key: value for key, value in settings.items() if key != name})
+
+
+def test_group_words():
+    words = [
+        Word("Раз", 0, 1),
+        Word(".", 1, 1.1, join=True),
+        Word("Два", 1.2, 2),
+        Word("три", 3.0, 3.5),
+        *[Word(str(i), 3.5 + i, 4.5 + i) for i in range(6)],
+    ]
+    assert group_words(words) == [
+        Segment("Раз.", 0, 1.1),
+        Segment("Два", 1.2, 2),
+        Segment("три 0 1 2 3 4", 3.0, 8.5),
+        Segment("5", 8.5, 9.5),
+    ]
+    assert group_words([]) == []
+    assert join_words([]) == ""
+
+
+@pytest.mark.parametrize(
+    ("language", "detected", "used"),
+    [(" UK ", "en", "uk"), (None, "en", "en"), ("auto", "en", "en"), ("de", "en", "en"), ("auto", None, "ru")],
+)
+def test_tinyasr_language(monkeypatch, language, detected, used):
+    backend = TinyASRBackend.__new__(TinyASRBackend)
+    backend.languages = ["en", "ru", "uk"]
+    monkeypatch.setattr(backend, "_detect_language", lambda audio: detected)
+    assert backend._resolve_language(language, b"") == used
+
+
+@pytest.mark.parametrize(
+    ("settings", "gpus", "device"),
+    [
+        ({"device_id": 1}, 2, "cuda:1"),
+        ({"device_id": 5}, 2, "cuda:0"),
+        ({"device_id": -1}, 2, "cuda:0"),
+        ({"device_id": True}, 2, "cuda:0"),
+        ({"device_id": "1"}, 2, "cuda:0"),
+        ({}, 0, "cpu"),
+    ],
+)
+def test_resolve_device(monkeypatch, settings, gpus, device):
+    pytest.importorskip("torch")
+    from app.backends import device as module
+
+    fake = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: gpus > 0, device_count=lambda: gpus),
+        backends=SimpleNamespace(),
+        device=str,
+    )
+    monkeypatch.setattr(module, "torch", fake)
+    assert module.resolve_device(settings) == device
+
+
+@pytest.mark.parametrize("name", ["config.json", "config.orange.json"])
+def test_shipped_configs(monkeypatch, name):
+    from app import catalog
+    from app.config import load_config
+
+    config = load_config(Path(__file__).parent.parent / name)
+    catalog._check_names(config)
+    assert config.aliases == {"whisper-1": "gigaam", "dummy": "gigaam"}
+    for engine in config.engines.values():
+        assert catalog._backend_class("e", engine.backend)

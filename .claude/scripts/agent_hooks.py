@@ -34,9 +34,9 @@ CONFIG_WRITE = re.compile(rf">\s*{CONFIG}|\bsed\s+[^;&|\n]*-i[^;&|\n]*{CONFIG}|\
 SCP_TO_ORANGE = re.compile(r"\bscp\s+([^;&|\n]*?)\s\S*(?:orange|10\.10\.1\.20):\S*\s*(?:$|[;&|\n])")
 
 SCOPED_RULES = (
-    (re.compile(r"\bapp/audio/"), "audio.md"),
-    (re.compile(r"\bapp/core/"), "transcribers.md"),
-    (re.compile(r"\bapp/(routes|infrastructure/validation)\.py"), "api.md"),
+    (re.compile(r"\bapp/audio\.py"), "audio.md"),
+    (re.compile(r"\bapp/(?:backends/|(?:config|catalog|engine|transcript)\.py)"), "transcribers.md"),
+    (re.compile(r"\bapp/(?:api/|(?:main|pipeline|tasks|history|log)\.py)"), "api.md"),
 )
 SHELL_WRITE = re.compile(r"\bsed\s+[^;&|\n]*-i|\btee\s|>\s*\S*app/|write_text\(|open\([^)\n]*,\s*['\"][wa]")
 ITEM = re.compile(r"^- (\d{4}-\d{2}-\d{2}) · ")
@@ -223,9 +223,11 @@ def self_test() -> int:
     checks = [(f"must block: {c}", refusal(c) is not None) for c in blocked]
     checks += [(f"must allow: {c}", refusal(c) is None) for c in allowed]
     checks += [
-        ("rules: edit", scoped_rules({"file_path": "/r/app/core/x.py"}) == ["transcribers.md"]),
-        ("rules: bash write", scoped_rules({"command": "sed -i '' s/a/b/ app/routes.py"}) == ["api.md"]),
-        ("rules: bash read", scoped_rules({"command": "cat app/core/x.py"}) == []),
+        ("rules: edit", scoped_rules({"file_path": "/r/app/backends/x.py"}) == ["transcribers.md"]),
+        ("rules: core", scoped_rules({"file_path": "/r/app/engine.py"}) == ["transcribers.md"]),
+        ("rules: audio", scoped_rules({"file_path": "/r/app/audio.py"}) == ["audio.md"]),
+        ("rules: bash write", scoped_rules({"command": "sed -i '' s/a/b/ app/api/routes.py"}) == ["api.md"]),
+        ("rules: bash read", scoped_rules({"command": "cat app/backends/x.py"}) == []),
         ("rules: unrelated", scoped_rules({"file_path": "/r/server.py"}) == []),
         ("backlog: due", "DUE NOW: 1" in backlog_line(item, "2026-01-05 14:00")),
         ("backlog: waiting", "next deferred check: 2026-01-05 14:00" in backlog_line(item, "2026-01-05 13:59")),
