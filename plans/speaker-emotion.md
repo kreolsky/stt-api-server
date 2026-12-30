@@ -1,6 +1,6 @@
 # Emotion of each speaker turn
 
-**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, in progress; `feat/speakers` is in `dev` and in prod
+**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, steps 1-5 done, in prod since 2026-12-30; step 6 (router) waits for the user's word
 
 ## Intent
 
@@ -177,4 +177,11 @@ Not proven by this: accuracy on real calls. For that the user would mark 20-30 t
 - The stand is stopped again.
 - 2026-12-30 · **Step 4 done:** README has a section "Speakers and emotion" (parameter, answer, limits, refusals, config); the concept has the measured accuracy and its line in `INDEX.md` is updated.
   The rest of README still describes the old service: that is phase 6 of `plans/service-layer-v2.md`. The sentence "Весов `emo` в кэше на orange нет" is left as is, it is still true: correct it
-  after step 5, together with "в прод они ещё не включены", "В конфиге прода это пока не включено", "в проде пока не включены" (plan item 5) and the line in `INDEX.md`. **Next: step 5**, on the user's word and not before 2026-12-31 20:00 UTC.
+  after step 5, together with "в прод они ещё не включены", "В конфиге прода это пока не включено", "в проде пока не включены" (plan item 5) and the line in `INDEX.md`. These phrases were corrected after step 5.
+- 2026-12-30 · **Step 5 done** (`1a5e743`), before the one-day memory check, on the user's word ("Не ждем"). `emo.ckpt` is in prod's cache, the container restarted at 20:32 UTC, `failed_engines` is empty.
+  Before the restart the suite passed in a throwaway container from `whisper-api:latest`: 171 passed, including the two tests that fail on the Mac.
+  - `rec1.m4a` in prod: text of `gigaam` and segments of `gigaam-speakers` equal the answers saved before the deploy; with `include[]=emotion` 61 rated / 8 short, no turn breaks the 1 s rule,
+    the sum is off by at most 0.001; 4.26 s without and 6.62 s with it. Two refusals of decision 1 give 400 with `param` = `include`; `tinyasr` answers 200. Answers: `orange:~/stt-speakers/val/prod-emotion`.
+  - Memory of the main process: 2137 -> 3254 MB on the host, as on the stand; GPU 1: 16754 -> 17793 MiB, 6332 MiB free.
+  - Not proven: memory over a day (new baseline in `plans/BACKLOG.md`); accuracy on real calls. In prod only `rec1.m4a` was sent, the other formats and three hours were checked on the stand.
+  - **Next: step 6**, the router, only on the user's word. Until then it drops `include` silently.
