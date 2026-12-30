@@ -1,6 +1,6 @@
 # Emotion of each speaker turn
 
-**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, not started; waits for `feat/speakers` in prod
+**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, in progress; `feat/speakers` is in `dev` and in prod
 
 ## Intent
 
@@ -83,10 +83,15 @@ If diarization itself did not load, the emotion model is not loaded either.
 **8. Router** (`../llm-api-gateway`, runs on host `docker` as `~/docker/server-ai-api`). Today it drops `include` silently: `src/api/main.py:274` declares a
 fixed set of form fields, `src/services/transcription_service.py:73` forwards four of them. It will accept `include[]` and `include` and send every value on as `include[]`,
 knowing nothing about emotions. The same for `num_speakers`, `min_speakers`, `max_speakers`: they are dropped today, and will be sent on as the strings
-the client gave, because the service checks them itself (`app/api/speakers.py`). Without all of these the request to the provider stays byte for byte in the same fields. The answer already passes through as is.
-The second instance, `server-ai-api-ext`, publishes no speaker model, so it needs no change; it gets this code with its next release.
+the client gave, because the service checks them itself (`app/api/speakers.py`). A field the client did not send is not added to `params`, so
+the request to the provider keeps the same fields as today. The answer already passes through as is.
 
-review: r1 — 1 blocker, 1 unreached goal and 6 nits applied, 0 dropped; r2 — clean, 2 nits applied; the router part (decision 8, step 6, Validation 7) was added later at the user's word and not reviewed
+- Declare both list fields as `list[str] = Form([], alias="include[]")` and `list[str] = Form([])`, never `list[str] | None`: FastAPI 0.111.0, pinned there, answers 422 to the latter
+  (probed on 2026-12-30). Join the two lists in the service, not in the route: `TestRoute` calls the route directly, without the new arguments.
+- An empty `num_speakers=` becomes `None` in FastAPI and is dropped: 200 through the router, 400 on port 5042. Accepted.
+- Both instances get the code, as the router's deploy rule requires (approved by the user on 2026-12-30). `server-ai-api-ext` publishes no speaker model, so nothing changes for its clients.
+
+review: r1 — 1 blocker, 1 unreached goal and 6 nits applied, 0 dropped; r2 — clean, 2 nits applied; the router part (decision 8, step 6, Validation 7) was added later at the user's word; its own r1 — 2 blockers, 1 contradiction and 7 nits applied, 0 dropped; r2 — 1 applied
 
 ## Risks
 
@@ -98,7 +103,7 @@ review: r1 — 1 blocker, 1 unreached goal and 6 nits applied, 0 dropped; r2 —
 
 ## Order
 
-Start only when `feat/speakers` is merged into `dev` and runs in prod (its step 7). Work in `dev`.
+Work in `dev`.
 
 1. **Rating.** `app/speakers/emotion.py`: class `EmotionRater(device_id)` with `rate(pcm, utterances) -> list[Utterance]`; torch and gigaam are imported in the
    constructor, as in `GigaAMBackend`. `Utterance` gets `emotion: dict[str, float] | None = None`. The cutting into parts is a separate
@@ -113,13 +118,17 @@ Start only when `feat/speakers` is merged into `dev` and runs in prod (its step 
    apply with `docker compose up -d`. After a later change of the config or of a weights file: `docker restart`.
 4. **README and concept:** the parameter, its limits from Risks; in `docs/features/paralinguistics-concept.md` add the measured accuracy and
    correct "Весов `emo` в кэше на orange нет" after step 5.
-5. **Prod, on the user's word.** `cp ~/bench/emotion/weights/emo.ckpt ~/.cache/gigaam/` on orange (otherwise the first start downloads it), the `emotion` section in
+5. **Prod, on the user's word,** and not before the one-day memory check in `plans/BACKLOG.md` (2026-12-31 20:00 UTC). `cp ~/bench/emotion/weights/emo.ckpt ~/.cache/gigaam/` on orange (otherwise the first start downloads it), the `emotion` section in
    `config.orange.json`, push, then `restart` by the `/deploy` skill: no new dependencies, so no image build.
    Rollback: remove the section and restart.
-6. **Router, on the user's word.** After step 5 and after `stt/gigaam/speakers` points to the provider `transcriber` (step 8 of `plans/speakers-in-service.md`): the pilot on 5053
-   ignores `include`. Read `CLAUDE.md` and `RULES.md` of `../llm-api-gateway` first and work in its `dev`. Change the two files of decision 8; unit tests: `include[]` once and
-   twice, `include`, each of the three counts, a bad count passed on unchanged, none of them. Its full unit suite, then `/review`. Deploy to the main instance as recorded in `plans/service-layer-v2.md`, Progress, "Router fix
-   deployed"; keep the previous `src/` for rollback. See first what else `dev` would ship. Then Validation 7.
+6. **Router, on the user's word,** after step 5. Read `CLAUDE.md` and `RULES.md` of `../llm-api-gateway` first and work in its `dev`.
+   - Change the two files of decision 8 and the list of `params` in the docstring of `Provider.transcriptions` (`src/providers/base.py`). `create_transcription` in the service
+     is exactly at the 50-line limit of `.claude/scripts/pre-commit-gates.sh`: move both the building of `params` and the "Transcription Request Parameters" debug log into a helper.
+   - Tests send real multipart through the ASGI app and check the body that reaches the provider (`httpx.MockTransport`, as `_transcribe` in `tests/unit/test_transcription_formats.py`):
+     `include[]` once and twice, `include`, each of the three counts, a bad count passed on unchanged, none of them. Then its full unit suite and `/review`.
+   - Before the deploy save the router's answers for `stt/gigaam/speakers` (`diarized_json`) and `stt/gigaam` on `rec1.m4a`, for Validation 7. Check what else `dev` would ship:
+     on 2026-12-30 it equals the deployed `c538d02`.
+   - Deploy both instances by `.claude/skills/deploy-server/SKILL.md` of the router, code only. Rollback: `src/` from `c538d02`, ext first, then main. Then Validation 7.
 
 ## Not doing
 
@@ -130,7 +139,7 @@ Start only when `feat/speakers` is merged into `dev` and runs in prod (its step 
 
 ## Validation
 
-The agent runs it on the stand on orange, 30-40 requests in total, and quotes the output.
+The agent runs items 1-6 on the stand on orange and item 7 through the deployed router, 30-40 requests in total, and quotes the output.
 
 1. `rec1.m4a`, `rec2.m4a`, `rec3.m4a` from `~/bench/diarization/audio` with `include[]=emotion`: the segments without the new field equal the answer without `include`; every
    turn of 1 s or longer has four numbers with the sum 1 ± 0.002, every shorter one has no field. Repeat one recording as mp3, opus and 3gp.
@@ -139,8 +148,18 @@ The agent runs it on the stand on orange, 30-40 requests in total, and quotes th
 4. `~/stt-speakers/val/long3h.m4a`, sync: 200 within 300 s; memory of both cards before and after.
 5. The refusals of decision 1; a start with a failed load (`emo.ckpt` renamed in `~/stt-speakers/gigaam-cache`, never in prod's cache): `failed_engines` has `emotion`, speakers work.
 6. The OpenAI SDK with `include=["emotion"]` returns `TranscriptionDiarized`, and the field is readable on a segment.
-7. Through the router, `stt/gigaam/speakers`: `diarized_json` with `include[]=emotion` gives the same segments and emotions as port 5042; without `include` the same answer as
-   before; `include[]=emotion` with `json` gives the client a 400 with the message of the service; `stt/gigaam` still answers.
-   `num_speakers=2` gives the same speakers as port 5042 with it; `num_speakers=0` gives a 400 with the message of the service.
+7. After step 6, on `rec1.m4a`, with a router key whose `allowed_models` has `stt/gigaam/speakers` (never print it): `diarized_json` with `include[]=emotion` gives the same segments and
+   emotions as port 5042 of prod; without `include` the answers of both models equal the ones saved before the deploy; `include[]=emotion` with `json` gives a 400 with the message of the service.
+   `num_speakers=2` gives the same speakers as port 5042 with it, and not the 11 found without it; `num_speakers=0`, and `min_speakers=3` with `max_speakers=2`, give a 400 with the message of the service.
 
 Not proven by this: accuracy on real calls. For that the user would mark 20-30 turns by ear.
+
+## Progress
+
+- 2026-12-30 · **Step 1 done:** `app/speakers/emotion.py`, `Utterance.emotion`, `tests/test_speakers_emotion.py` (13 tests). A turn is judged by its own length; the part past the end of
+  the file is cut off, and a turn with less than 0.1 s of sound left gets no field, because the model cannot take it.
+  - On orange, in a throwaway container from `whisper-api:latest`, GPU 1 (`~/bench/emotion/step1/check_rater.py`), 11 turns of `rec1.m4a`: largest difference from the library's `get_probs` 0.0005, which is the rounding;
+    100 turns in 3.5 s. Not proven: work inside the service, next to recognition and diarization.
+  - The suite on the Mac: 143 passed, 6 skipped, 2 failed (`test_verbose_json`, `test_bad_parameters[fields1-400-temperature]`). The same two fail on `48afc1d` without this change;
+    probably because the Mac has FastAPI 0.111.0 and `requirements.txt` pins 0.170.5 (not checked with the pinned version).
+- **Next: step 2,** approved by the user. The stand is still stopped; step 3 needs it: `docker start stt-speakers-new-1`.

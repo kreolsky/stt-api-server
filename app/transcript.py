@@ -28,12 +28,17 @@ class Segment:
 
 @dataclass(frozen=True)
 class Utterance:
-    """Реплика; speaker — номер по порядку появления в тексте, с нуля."""
+    """
+    Реплика; speaker — номер по порядку появления в тексте, с нуля.
+
+    emotion — вероятности эмоций; None — их не запрашивали или реплика слишком короткая для оценки.
+    """
 
     speaker: int
     start: float
     end: float
     text: str
+    emotion: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
