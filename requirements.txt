@@ -1,8 +1,5 @@
 # Conda environment dependencies.
 # Выровнено под prod-окружение (torch 2.11 / CUDA 13).
-# flash_attn намеренно отсутствует: на prod не установлен, whisper не грузится
-# (loaded_models = gigaam + gigaam-multilingual); при загрузке whisper срабатывает
-# штатный откат на стандартное внимание в WhisperTranscriber._load_model.
 
 # Torch + Torchaudio (CUDA 13)
 torch @ https://download.pytorch.org/whl/cu130/torch-2.11.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl ; platform_system == 'Linux' and platform_machine == 'x86_64' and python_version == '3.13'
@@ -16,12 +13,7 @@ torchaudio @ https://download.pytorch.org/whl/cu130/torchaudio-2.11.0%2Bcu130-cp
 Flask==3.1.0
 flask-cors==4.0.0
 waitress==3.0.0
-scipy==1.15.2
-transformers==4.51.3
-accelerate==1.6.0
 python-magic==0.4.27
-requests==2.32.3
-PyYAML==6.0.4
 
 # GigaAM v4 / Multilingual-v2 (встроенный VAD — pyannote больше не нужен)
 gigaam @ git+https://github.com/salute-developers/GigaAM.git@e9bbf2e

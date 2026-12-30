@@ -16,7 +16,7 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3.12 python3.12-venv \
-    ffmpeg sox libmagic1 \
+    ffmpeg libmagic1 \
     git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

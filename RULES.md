@@ -21,7 +21,7 @@ edit). One concept = one file; pointers, not restatement.
 
 | Trigger (files you are about to touch) | Read first |
 |---|---|
-| `app/audio/**` | `audio.md` — pipeline order, ffmpeg/sox return codes, temp files, format trap |
+| `app/audio/**` | `audio.md` — ffmpeg return codes, temp files, format trap |
 | `app/routes.py`, `app/infrastructure/validation.py` | `api.md` — route rules, OpenAI contract, validation |
 | `app/core/**` | `transcribers.md` — registry/Protocol, adding a backend, concurrency, device fallback |
 

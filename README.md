@@ -1,17 +1,14 @@
 # STT API server
 
-A local, OpenAI-compatible speech recognition API service with pluggable ASR backends (Whisper, GigaAM, TinyASR). This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI audio transcription API.
+A local, OpenAI-compatible speech recognition API service with pluggable ASR backends (GigaAM, TinyASR). This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI audio transcription API.
 
 ![Client Interface](client.png)
 
 ## Features
 
-- 🔊 High-quality speech recognition using Whisper models
+- 🔊 High-quality speech recognition using GigaAM and TinyASR models
 - 🌐 OpenAI-compatible API endpoints
 - 🚀 Hardware acceleration support (CUDA, MPS)
-- ⚡ Flash Attention 2 for faster transcription on compatible GPUs
-- 🎛️ Audio preprocessing for better transcription results
-- 🔄 Multiple input methods (file upload, URL, base64, local files)
 - 📊 Optional timestamp generation for word-level alignment
 - 🎧 Convenient built-in client with text editing and audio playback capabilities
 - 📱 Responsive web interface included
@@ -21,8 +18,7 @@ A local, OpenAI-compatible speech recognition API service with pluggable ASR bac
 
 - Python 3.12+ recommended
 - CUDA-compatible GPU (optional, for faster processing)
-- FFmpeg and SoX for audio processing
-- Whisper model (download from Hugging Face)
+- FFmpeg for audio processing
 
 ## Installation
 
@@ -70,19 +66,14 @@ The service is configured through the `config.json` file:
 ```json
 {
     "service_port": 5042,
-    "model_path": "/path/to/whisper/model",
-    "language": "russian",
+    "model_type": "gigaam",
+    "loaded_models": ["gigaam"],
+    "models": {
+        "gigaam": {"variant": "v4_rnnt", "device_id": 0, "head": "e2e"}
+    },
     "enable_history": true,
     "max_history_days": 30,
-    "chunk_length_s": 28,
-    "batch_size": 6,
-    "max_new_tokens": 384,
-    "temperature": 0.01,
     "return_timestamps": false,
-    "audio_rate": 16000,
-    "norm_level": "-0.55",
-    "compand_params": "0.3,1 -90,-90,-70,-50,-40,-15,0,0 -7 0 0.15",
-    "device_id": 0,
     "file_validation": {
         "max_file_size_mb": 500,
         "allowed_extensions": [".wav", ".mp3", ".ogg", ".flac", ".m4a", ".oga", ".aac", ".webm"],
@@ -101,20 +92,11 @@ The service is configured through the `config.json` file:
 | Parameter | Description |
 |-----------|-------------|
 | `service_port` | Port on which the service will run |
-| `model_type` | Default model for requests without a `model` parameter |
+| `model_type` | Required. Default model for requests without a `model` parameter |
 | `loaded_models` | List of model names to load at startup (the simultaneously-available set). Omit for the legacy single-model behaviour |
-| `model_path` | Path to the Whisper model directory (Whisper only; **unused by GigaAM**) |
-| `language` | Language for transcription (e.g., "russian", "english") |
 | `enable_history` | Whether to save transcription history (true/false) |
 | `max_history_days` | Number of days to keep transcription history before rotation |
-| `chunk_length_s` | Length of audio chunks for processing (in seconds) |
-| `batch_size` | Batch size for processing |
-| `max_new_tokens` | Maximum new tokens for the model output |
-| `temperature` | Model temperature parameter (lower = more deterministic) |
 | `return_timestamps` | Whether to return timestamps in the transcription |
-| `audio_rate` | Audio sampling rate in Hz |
-| `norm_level` | Normalization level for audio preprocessing |
-| `compand_params` | Parameters for audio compression/expansion |
 | `device_id` | CUDA device index per model (set inside each `models.<name>` section) |
 | `file_validation.max_file_size_mb` | Maximum allowed file size in megabytes |
 | `file_validation.allowed_extensions` | List of accepted audio file extensions |
@@ -152,10 +134,6 @@ Notes:
 - `model_type` is always implicitly part of `loaded_models` (prepended if missing)
   and must have a `models.<name>` section (startup fails fast otherwise).
 - A `loaded_models` entry without a `models.<name>` section is logged and skipped.
-- The **VAD** (pyannote segmentation) used by longform transcription is a single
-  shared pipeline. It is initialised by the **first** model in `loaded_models`
-  that has a `segmentation_model`, on that model's GPU — so the order of
-  `loaded_models` is load-bearing for VAD placement.
 - `max_concurrent_inference` is applied per transcriber instance, so each GPU
   gets its own limit. Startup takes roughly as long as loading all models
   sequentially — expect a longer window before `/health` turns green.
@@ -209,12 +187,6 @@ The interface allows you to:
 curl http://localhost:5042/health
 ```
 
-### Get configuration
-
-```bash
-curl http://localhost:5042/config
-```
-
 ### Get available models
 
 Lists every model loaded at startup (one entry per `loaded_models` entry):
@@ -242,22 +214,6 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
 An unknown `model` value does **not** error — it falls back to the default model
 with a warning in the log. This keeps OpenAI SDK clients (which send
 `model=whisper-1`) and the bundled UI working unchanged.
-
-### Transcribe from URL
-
-```bash
-curl -X POST http://localhost:5042/v1/audio/transcriptions/url \
-  -H "Content-Type: application/json" \
-  -d '{"url":"https://example.com/audio.mp3"}'
-```
-
-### Transcribe from base64
-
-```bash
-curl -X POST http://localhost:5042/v1/audio/transcriptions/base64 \
-  -H "Content-Type: application/json" \
-  -d '{"file":"base64_encoded_audio_data"}'
-```
 
 ### Transcribe asynchronously
 
@@ -291,9 +247,9 @@ Possible statuses: `pending`, `completed`, `failed`.
 ```bash
 curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F file=@audio.mp3 \
-  -F language=english \
-  -F return_timestamps=true \
-  -F temperature=0.0
+  -F model=tinyasr \
+  -F language=en \
+  -F return_timestamps=true
 ```
 
 ## Response format
@@ -304,9 +260,8 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
 {
   "text": "Transcribed text content",
   "processing_time": 2.34,
-  "response_size_bytes": 1234,
   "duration_seconds": 10.5,
-  "model": "whisper-large-v3"
+  "model": "gigaam"
 }
 ```
 
@@ -328,23 +283,12 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
   ],
   "text": "First segment of text Second segment of text",
   "processing_time": 3.45,
-  "response_size_bytes": 2345,
   "duration_seconds": 10.5,
-  "model": "whisper-large-v3"
+  "model": "gigaam"
 }
 ```
 
 ## Advanced usage
-
-### Using with different models
-
-You can use any Whisper model by changing the `model_path` in the configuration:
-
-1. Download a model from Hugging Face
-2. Update the `model_path` in `config.json`
-3. Restart the service
-
-The recommended model for Russian speech recognition is [whisper-large-v3-russian-ties-podlodka-v1.2](https://huggingface.co/Apel-sin/whisper-large-v3-russian-ties-podlodka-v1.2).
 
 ### Hardware acceleration
 
@@ -352,8 +296,6 @@ The service automatically selects the best available compute device:
 - CUDA GPU (device index configured via `device_id` in `config.json`)
 - Apple Silicon MPS (for Mac with M1/M2/M3 chips)
 - CPU (fallback)
-
-For best performance on NVIDIA GPUs, Flash Attention 2 is used when available.
 
 ### Transcription history
 
@@ -369,14 +311,5 @@ history/
 ### Audio processing issues
 
 If you encounter audio processing errors:
-- Ensure that FFmpeg and SoX are installed on your system
+- Ensure that FFmpeg is installed on your system
 - Check that the audio file is not corrupted
-- Try different audio preprocessing parameters in the configuration
-
-### Performance issues
-
-For slow transcription:
-- Use a GPU if available
-- Adjust `chunk_length_s` and `batch_size` parameters
-- Consider using a smaller Whisper model
-- Reduce `audio_rate` if full quality isn't needed

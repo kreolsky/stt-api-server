@@ -36,13 +36,12 @@ class RequestLoggingConfig:
 
 @dataclass
 class AppConfig:
-    model_type: str = "whisper"
+    model_type: str
     models: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     model: Dict[str, Any] = field(default_factory=dict)
     loaded_models: List[str] = field(default_factory=list)
     service_port: int = 5042
     return_timestamps: bool = False
-    audio_rate: int = 16000
     enable_history: bool = True
     max_history_days: int = 30
     max_concurrent_inference: int = 1
@@ -71,13 +70,6 @@ class AppConfig:
         )
 
 
-_PUBLIC_CONFIG_KEYS = frozenset({
-    "model_type", "loaded_models", "version", "service_port", "return_timestamps",
-    "audio_rate", "enable_history", "max_history_days",
-    "max_concurrent_inference", "log_level",
-})
-
-
 def load_config(config_path: str) -> AppConfig:
     """
     Загружает конфигурацию из JSON-файла и возвращает типизированный AppConfig.
@@ -91,12 +83,13 @@ def load_config(config_path: str) -> AppConfig:
     Raises:
         FileNotFoundError: Если файл конфигурации не найден.
         json.JSONDecodeError: Если файл содержит некорректный JSON.
+        KeyError: Не указана модель по умолчанию (model_type).
     """
     try:
         with open(config_path, "r", encoding="utf-8") as f:
             raw: Dict[str, Any] = json.load(f)
 
-        model_type = raw.get("model_type", "whisper")
+        model_type = raw["model_type"]
         models = raw.get("models", {})
         model_config = models.get(model_type, {})
         if not model_config:
@@ -147,7 +140,6 @@ def load_config(config_path: str) -> AppConfig:
             loaded_models=loaded_models,
             service_port=raw.get("service_port", AppConfig.service_port),
             return_timestamps=raw.get("return_timestamps", AppConfig.return_timestamps),
-            audio_rate=raw.get("audio_rate", AppConfig.audio_rate),
             enable_history=raw.get("enable_history", AppConfig.enable_history),
             max_history_days=raw.get("max_history_days", AppConfig.max_history_days),
             max_concurrent_inference=raw.get("max_concurrent_inference", AppConfig.max_concurrent_inference),
@@ -171,8 +163,3 @@ def load_config(config_path: str) -> AppConfig:
     except json.JSONDecodeError as e:
         logger.error("Ошибка при загрузке конфигурации: %s", e)
         raise
-
-
-def config_to_public_dict(config: AppConfig) -> Dict[str, Any]:
-    """Возвращает словарь с безопасными для публичного API ключами."""
-    return {k: getattr(config, k) for k in _PUBLIC_CONFIG_KEYS}

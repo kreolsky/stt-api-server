@@ -265,7 +265,7 @@ class TinyASRTranscriber:
         prompt: str = None,
     ) -> Tuple[Union[str, Dict], float]:
         """
-        Декодирование и транскрибация аудиофайла. AudioProcessor не используется.
+        Декодирование и транскрибация аудиофайла.
 
         Args:
             input_path: Путь к исходному аудиофайлу.

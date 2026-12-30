@@ -9,28 +9,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.core.config import AppConfig, FileValidationConfig, config_to_public_dict
+from app.core.config import AppConfig, FileValidationConfig
 
 
-def _make_config_dict(model_type="whisper", extra_model_keys=None, **overrides):
+def _make_config_dict(model_type="gigaam", extra_model_keys=None, **overrides):
     """Создаёт тестовый словарь конфигурации."""
     config = {
         "model_type": model_type,
         "models": {
-            "whisper": {
-                "model_path": "/fake/whisper-model",
-                "language": "ru",
-                "chunk_length_s": 28,
-                "batch_size": 6,
-                "max_new_tokens": 384,
-                "temperature": 0.01,
-                "device_id": 0,
-            },
-            "gigaam": {
-                "model_path": "/fake/gigaam-model",
-                "variant": "v3_e2e_rnnt",
-                "segmentation_model": "/fake/seg-model",
-            },
+            "gigaam": {"variant": "v4_rnnt", "device_id": 0},
+            "tinyasr": {"model_path": "/fake/tinyasr-model", "language": "auto"},
         },
         "service_port": 5042,
         "return_timestamps": False,
@@ -68,26 +56,26 @@ def _make_manager(transcribers, config):
 class TestConfig:
     """Тесты загрузки и структуры конфигурации."""
 
-    def test_load_config_whisper(self, tmp_path):
+    @pytest.mark.parametrize(("model_type", "key", "value"), [
+        ("gigaam", "variant", "v4_rnnt"),
+        ("tinyasr", "model_path", "/fake/tinyasr-model"),
+    ])
+    def test_load_config_selects_default_model_section(self, tmp_path, model_type, key, value):
         from app.core.config import load_config
 
-        path = _write_config(str(tmp_path), model_type="whisper")
-        config = load_config(path)
+        config = load_config(_write_config(str(tmp_path), model_type=model_type))
 
         assert isinstance(config, AppConfig)
-        assert config.model_type == "whisper"
-        assert config.model["model_path"] == "/fake/whisper-model"
-        assert config.model["language"] == "ru"
+        assert config.model_type == model_type
+        assert config.model[key] == value
 
-    def test_load_config_gigaam(self, tmp_path):
+    def test_missing_model_type_raises(self, tmp_path):
         from app.core.config import load_config
 
-        path = _write_config(str(tmp_path), model_type="gigaam")
-        config = load_config(path)
-
-        assert config.model_type == "gigaam"
-        assert config.model["variant"] == "v3_e2e_rnnt"
-        assert config.model["segmentation_model"] == "/fake/seg-model"
+        path = tmp_path / "config.json"
+        path.write_text(json.dumps({"models": {"gigaam": {}}}))
+        with pytest.raises(KeyError, match="model_type"):
+            load_config(str(path))
 
     def test_load_config_missing_file(self):
         from app.core.config import load_config
@@ -101,8 +89,8 @@ class TestConfig:
         path = _write_config(str(tmp_path))
         config = load_config(path)
 
-        assert "whisper" in config.models
         assert "gigaam" in config.models
+        assert "tinyasr" in config.models
 
     def test_service_keys(self, tmp_path):
         from app.core.config import load_config
@@ -123,18 +111,6 @@ class TestConfig:
         assert config.transcription_timeout_s == AppConfig.transcription_timeout_s
         assert config.version == AppConfig.version
 
-    def test_public_dict_whitelist(self, tmp_path):
-        from app.core.config import load_config
-
-        path = _write_config(str(tmp_path))
-        config = load_config(path)
-        public = config_to_public_dict(config)
-
-        assert "model_path" not in public
-        assert "model" not in public
-        assert "version" in public
-        assert "model_type" in public
-
 
 class TestRegistry:
     """Тесты registry-паттерна для моделей."""
@@ -144,9 +120,7 @@ class TestRegistry:
 
         discover_transcribers()
         types = get_registered_model_types()
-        assert "whisper" in types
-        assert "gigaam" in types
-        assert "tinyasr" in types
+        assert set(types) == {"gigaam", "gigaam-multilingual", "tinyasr"}
 
     def test_create_transcriber_unknown(self, tmp_path):
         from app.core import create_transcriber
@@ -165,6 +139,7 @@ class TestFileValidator:
 
     def _make_config(self) -> AppConfig:
         return AppConfig(
+            model_type="gigaam",
             file_validation=FileValidationConfig(
                 max_file_size_mb=10,
                 allowed_extensions=[".wav", ".mp3"],
@@ -195,7 +170,7 @@ class TestFileValidator:
     def test_missing_file_validation_raises(self):
         from app.infrastructure.validation import FileValidator
 
-        config = AppConfig(file_validation=FileValidationConfig(
+        config = AppConfig(model_type="gigaam", file_validation=FileValidationConfig(
             max_file_size_mb=0,
             allowed_extensions=[],
             allowed_mime_types=[],
@@ -208,7 +183,7 @@ class TestHistory:
     """Тесты модуля истории."""
 
     def _make_config(self, enable=True, max_days=30) -> AppConfig:
-        return AppConfig(enable_history=enable, max_history_days=max_days)
+        return AppConfig(model_type="gigaam", enable_history=enable, max_history_days=max_days)
 
     def test_save_disabled(self, tmp_path):
         from app.history import save_history
@@ -304,7 +279,7 @@ class TestAsyncTaskManager:
 class TestTranscriptionService:
     """Тесты сервиса транскрибации с mock-транскрайбером."""
 
-    def _make_service(self, model_type="whisper", return_timestamps=False):
+    def _make_service(self, model_type="gigaam", return_timestamps=False):
         from app.core.transcription_service import TranscriptionService
 
         transcriber = MagicMock()
@@ -332,7 +307,7 @@ class TestTranscriptionService:
         response, status = service.transcribe("/fake.wav", "test.wav")
         assert status == 200
         assert response["text"] == "hello"
-        assert response["model"] == "whisper"
+        assert response["model"] == "gigaam"
 
     def test_transcribe_error(self):
         from app.core.transcription_service import TranscriptionService
@@ -340,13 +315,13 @@ class TestTranscriptionService:
         transcriber = MagicMock()
         transcriber.process_file.side_effect = RuntimeError("boom")
         config = AppConfig(
-            model_type="whisper",
-            models={"whisper": {}},
+            model_type="gigaam",
+            models={"gigaam": {}},
             model={},
-            loaded_models=["whisper"],
+            loaded_models=["gigaam"],
             enable_history=False,
         )
-        manager = _make_manager({"whisper": transcriber}, config)
+        manager = _make_manager({"gigaam": transcriber}, config)
         service = TranscriptionService(manager, config)
         response, status = service.transcribe("/fake.wav", "test.wav")
         assert status == 500

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Dict
 
 from flask import Flask, jsonify, request
 
-from .audio.sources import get_base64_file, get_uploaded_file, get_url_file
-from .core.config import AppConfig, config_to_public_dict
+from .audio.sources import get_uploaded_file
+from .core.config import AppConfig
 from .core.model_manager import ModelManager
 from .core.transcription_service import TranscriptionService
 from .infrastructure.async_tasks import AsyncTaskManager
@@ -81,11 +81,6 @@ class Routes:
                 "models": self.model_manager.available()
             }), 200
 
-        @self.app.route('/config', methods=['GET'])
-        def get_config():
-            """Эндпоинт для получения безопасной конфигурации сервиса."""
-            return jsonify(config_to_public_dict(self.config)), 200
-
         @self.app.route('/v1/models', methods=['GET'])
         def list_models():
             """Эндпоинт для получения списка доступных (загруженных) моделей."""
@@ -114,44 +109,6 @@ class Routes:
             if error:
                 return jsonify({"error": error}), 400
             return self._transcribe_and_respond(temp_path, filename, dict(request.form))
-
-        @self.app.route('/v1/audio/transcriptions/url', methods=['POST'])
-        def transcribe_from_url():
-            """Эндпоинт для транскрибации аудиофайла по URL."""
-            data = request.json
-
-            if not data or "url" not in data:
-                return jsonify({
-                    "error": "No URL provided",
-                    "details": "Please provide 'url' in the JSON request"
-                }), 400
-
-            url = data["url"]
-            params = {k: v for k, v in data.items() if k != "url"}
-
-            temp_path, filename, error = get_url_file(url, self._max_size)
-            if error:
-                return jsonify({"error": error}), 400
-            return self._transcribe_and_respond(temp_path, filename, params)
-
-        @self.app.route('/v1/audio/transcriptions/base64', methods=['POST'])
-        def transcribe_from_base64():
-            """Эндпоинт для транскрибации аудио, закодированного в base64."""
-            data = request.json
-
-            if not data or "file" not in data:
-                return jsonify({
-                    "error": "No base64 file provided",
-                    "details": "Please provide 'file' in the JSON request"
-                }), 400
-
-            base64_data = data["file"]
-            params = {k: v for k, v in data.items() if k != "file"}
-
-            temp_path, filename, error = get_base64_file(base64_data, self._max_size)
-            if error:
-                return jsonify({"error": error}), 400
-            return self._transcribe_and_respond(temp_path, filename, params)
 
         @self.app.route('/v1/audio/transcriptions/async', methods=['POST'])
         def transcribe_async():

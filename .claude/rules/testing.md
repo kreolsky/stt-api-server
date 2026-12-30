@@ -10,7 +10,7 @@ service, model routing, device resolution. All mock-based.
 ## Where tests run
 
 **On orange, over ssh — not locally.** `TestRegistry` calls `discover_transcribers()`, which
-imports `whisper_transcriber` → torch + transformers + numpy. The macOS dev machine has no
+imports `gigaam_transcriber` → torch. The macOS dev machine has no
 such environment, and `requirements.txt` pins CUDA/Linux wheels that exclude macOS.
 
 ```bash

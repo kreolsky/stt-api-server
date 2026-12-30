@@ -1,23 +1,13 @@
 # Audio pipeline — read before editing `app/audio/**`
 
-## Pipeline order matters
+## Decoding
 
-`AudioProcessor.process_audio()` runs: **convert to WAV 16 kHz (ffmpeg) → normalize (sox) →
-add silence (sox)**. Each step writes a new temp file and returns its path.
-
-The order is not cosmetic:
-
-* normalization before resampling operates on different sample statistics;
-* silence padding before normalization gets normalized *with* the padding;
-* the model expects 16 kHz mono — conversion cannot move later.
-
-Reordering or inserting a step means re-verifying every audio format end to end, not just
-the one you were working on.
+Backends decode the audio themselves: GigaAM through its library, TinyASR through its own `ffmpeg` pipe.
+Both need 16 kHz mono. `utils.py` only measures the duration with `ffprobe`.
 
 ## External binaries
 
-`ffmpeg` and `sox` are external processes, not libraries. Both are invoked via
-`subprocess.run(cmd, check=True, capture_output=True)`.
+`ffmpeg` and `ffprobe` are external processes, not libraries.
 
 * **Always check return codes.** `check=True` raises `CalledProcessError`; catch it and
   surface `e.stderr` — a bare "conversion failed" with the actual ffmpeg message discarded
@@ -34,8 +24,6 @@ the one you were working on.
 list; a leaked temp file per request fills the disk slowly enough that nobody notices until
 the service dies.
 
-Each pipeline step creates a file. If you add a step, you add a cleanup entry.
-
 ## The format trap
 
 3gp and opus each shipped as their own patch. Before writing per-format branch #3, apply the
@@ -50,5 +38,4 @@ pass trivially; MIME detection via python-magic is where reality intervenes.
 
 New input method → a `get_*_file()` function in `app/audio/sources.py` returning the
 `(temp_path, filename, error)` triple. Keep the triple: routes branch on `error` being
-non-None. Enforce the size limit inside the source function (`_check_size`) — for URL
-downloads that means checking *while* streaming, not after.
+non-None. Enforce the size limit inside the source function (`_check_size`).

@@ -9,7 +9,7 @@ from typing import Dict, Tuple, Union, Protocol, runtime_checkable
 class Transcriber(Protocol):
     """
     Протокол транскрайбера. Определяет контракт, которому должны
-    соответствовать WhisperTranscriber и GigaAMTranscriber.
+    соответствовать GigaAMTranscriber и TinyASRTranscriber.
     """
 
     @property

@@ -10,8 +10,8 @@
 * Config read via `self.config.<field>` (typed `AppConfig`). Critical params must crash if
   missing, not silently default (`coding-constraints.md`).
 
-Current surface: `/`, `/health`, `/config`, `/v1/models`, `/v1/models/<id>`,
-`/v1/audio/transcriptions` (+ `/url`, `/base64`, `/async`), `/v1/tasks/<task_id>`.
+Current surface: `/`, `/health`, `/v1/models`, `/v1/models/<id>`,
+`/v1/audio/transcriptions` (+ `/async`), `/v1/tasks/<task_id>`.
 
 ## OpenAI compatibility is a contract, not a nicety
 

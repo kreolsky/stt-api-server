@@ -1,6 +1,6 @@
 """
 Модуль gigaam_transcriber.py — транскрайбер на основе GigaAM (v4 / Multilingual-v2).
-GigaAM самостоятельно обрабатывает аудио через ffmpeg, AudioProcessor не используется.
+GigaAM самостоятельно обрабатывает аудио через ffmpeg.
 """
 
 import logging
@@ -347,7 +347,7 @@ class GigaAMTranscriber:
                      prompt: str = None) -> Tuple[Union[str, Dict], float]:
         """
         Полный процесс обработки и транскрибации аудиофайла.
-        GigaAM самостоятельно обрабатывает аудио — AudioProcessor не используется.
+        GigaAM самостоятельно обрабатывает аудио.
 
         Args:
             input_path: Путь к исходному аудиофайлу.

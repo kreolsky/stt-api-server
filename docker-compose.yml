@@ -16,7 +16,7 @@ services:
       - HOME=/root
     volumes:
       - .:/app                                                          # код — обновление без пересборки
-      - /home/text-generation/models:/home/text-generation/models:ro   # модели (whisper, сегментация)
+      - /home/text-generation/models:/home/text-generation/models:ro   # модели tinyasr
       - /home/text-generation/.cache/gigaam:/root/.cache/gigaam        # веса gigaam (символическая ссылка на реальный кэш на хосте)
       - whisper-logs:/app/logs                                          # логи переживают пересоздание контейнера
     deploy:

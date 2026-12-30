@@ -1,7 +1,5 @@
 """
 Модуль device.py — централизованный выбор устройства (CPU/CUDA/MPS).
-Логика вынесена из WhisperTranscriber._get_device, чтобы её могли
-переиспользовать и другие транскрайберы (в т.ч. GigaAM).
 """
 
 import logging
