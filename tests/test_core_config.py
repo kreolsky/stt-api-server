@@ -191,6 +191,7 @@ SPEAKERS = {
         {"speakers": {**SPEAKERS, "models": {"x": "no-such-model"}}},
         {"speakers": {**SPEAKERS, "models": {"x": "whisper-1"}}},
         {"speakers": {**SPEAKERS, "models": {"x": "gigaam", "y": "x"}}},
+        {"speakers": {**SPEAKERS, "enabled": True, "models": {"x": "gigaam-multilingual"}}},
         {"speakers": {**SPEAKERS, "models": {"tinyasr": "gigaam"}}},
         {"speakers": {**SPEAKERS, "models": {"whisper-1": "gigaam"}}},
         {"speakers": SPEAKERS, "default_model": "gigaam-speakers"},
@@ -207,3 +208,14 @@ def test_bad_speakers_section_is_refused(tmp_path, fake_backends, changes):
 
 def test_alias_may_point_to_a_speaker_model(tmp_path, fake_backends):
     Catalog(_load(tmp_path, {**RAW, "speakers": SPEAKERS, "aliases": {"alias": "gigaam-speakers"}}))
+
+
+def test_speaker_model_needs_a_working_base(tmp_path, fake_backends, monkeypatch, caplog):
+    disabled = {**SPEAKERS, "models": {"x": "gigaam-multilingual"}}
+    assert "x" not in Catalog(_load(tmp_path, {**RAW, "speakers": disabled})).models
+
+    monkeypatch.setattr(catalog_module, "Worker", lambda build: object())
+    enabled = {**SPEAKERS, "enabled": True, "models": {"x": "tinyasr"}}
+    raw = {**_changed("engines.tiny.variant", "broken"), "speakers": enabled}
+    assert "x" not in Catalog(_load(tmp_path, raw)).models
+    assert "Модель 'x' недоступна: не загрузилась модель 'tinyasr'" in caplog.text

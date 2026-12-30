@@ -40,7 +40,9 @@ RUN pip install --no-cache-dir -r requirements-torch.txt
 COPY requirements.txt constraints.txt ./
 # WHY: этот кэш pip остаётся на хосте сборки, в образ не попадает. Для torch не годится: BuildKit
 # удаляет кэши больше 1,3 ГБ, которые не использовались двое суток.
-RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt -c constraints.txt
+# WHY: sed убирает torch — пакеты по прямой ссылке pip скачивает заново, даже если они уже установлены.
+RUN --mount=type=cache,target=/root/.cache/pip sed -i '/^-r requirements-torch.txt$/d' requirements.txt \
+    && pip install -r requirements.txt -c constraints.txt
 
 COPY --from=tinyasr /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr.so
 COPY --from=ffmpeg /ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg

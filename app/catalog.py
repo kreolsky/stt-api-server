@@ -106,6 +106,9 @@ class Catalog:
             for model, options in config.engines[name].models.items()
         }
         if worker is not None:
+            for name, base in config.speakers.models.items():
+                if base not in self.models:
+                    logger.warning("Модель '%s' недоступна: не загрузилась модель '%s'", name, base)
             engine = self.engines[SPEAKERS_ENGINE] = Engine(SPEAKERS_ENGINE, config.max_queue)
             diarization = Diarization(engine, worker, config.speakers.max_audio_hours)
             self.models |= {
@@ -171,6 +174,8 @@ def _check_speakers(config: ServiceConfig, owners: dict[str, str]) -> set[str]:
             raise ConfigError(f"Модель с говорящими '{name}' совпадает с именем модели")
         if base not in owners:
             raise ConfigError(f"Модель с говорящими '{name}' указывает на неизвестную модель '{base}'")
+        if config.speakers.enabled and not config.engines[owners[base]].enabled:
+            raise ConfigError(f"Модель с говорящими '{name}': движок модели '{base}' выключен")
     return set(config.speakers.models)
 
 
