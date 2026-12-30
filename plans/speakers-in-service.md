@@ -89,6 +89,7 @@ grows with the square of the length, on a host shared with other services.
 
 **7. Expected differences from the pilot:** one or two words (float32 PCM instead of 16-bit), lower case at chunk joins (`_join_segments`),
 times in whole milliseconds, a newline at the end of `text`, and 504 for a sync request after 300 s including the queue (async has no limit). History keeps these transcripts for 30 days like all others; the pilot stored nothing. **Confirmed by the user on 2026-12-30.**
+On lossy files the float32 difference is larger, see Validation 2 in `## Progress`. The user accepted it on 2026-12-30.
 The history record carries the segments with speakers whatever the `response_format`; `Transcript.text` itself is the words without labels.
 
 **8. The transfer does not wait for the week of pilot use** that the concept planned (section «План», item 3): the pilot stays available until step 9.
@@ -239,8 +240,20 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
     (1.0000). So this branch did not cause it; decision 7 ("one or two words") underestimates it for lossy files. Which of the two texts is better is not known.
   - **3, partly:** a 9.4-12.6 min m4a took 3.7-4.5 s, the pilot 6.2-8.7 s (a build was downloading meanwhile). `/health` during a request is not measured.
   - GPU memory after these runs: stand 1590 MiB on GPU 0 and 1708 MiB on GPU 1, prod 1786 MiB on GPU 0. Not a peak and not on long recordings.
-  - **Left:** 1 during a diarization, `/health` in 3, 4 (with the peak on GPU 0), 5, 6, 7.
+- 2026-12-30 · **Step 6, Validation 1-7 done** (`val4.py sync|async`, `val5.py`, `sdk.py`, `val6.sh`; `long3h.m4a` is eight real recordings glued, 10790 s).
+  - **1, second half, and `/health` of 3:** during the diarization of the three hours, `gigaam`, `gigaam-raw`, `tinyasr` on wav, mp3, opus, 3gp gave the text and segments of prod, 4 of 4,
+    in the same time (0.14 / 0.15, 0.18 / 0.19, 0.37 / 0.38, 0.60 / 0.60 s). `/health`: 419 calls in both runs, 0.015 s at most.
+  - **4:** sync 200 in 108.5 s, async `completed` in 101.8 s; 805 segments, 16 speakers, 22832 words, segments equal. GPU 0 (parent): 1590 MiB before and at the peak. GPU 1 (child): 1708 -> 3058 MiB, and it
+    keeps them. RSS peak: parent 2680 MiB, child 3659 MiB (2018 and 1807 between the runs). The peaks were sampled every 0.5 s.
+  - **5:** every refusal of decision 6 as planned; 0.01 s and silence: 200, empty text; `no-such-model`: 404. `openai` 3.76.1 returns `TranscriptionDiarized`.
+  - **6:** the request with the killed child: 500 after 4.9 s; `gigaam` 200 (4.5 s: it waited for the recognition of that same 43 min recording); the next speaker request: 200 in 7.7 s, a new child included.
+  - **7:** `docker stop` during a 43 min speaker request: 200 after 15.9 s, stopped in 12 s, exit code 0. The stand is running again.
+  - Not proven: a full queue and the 504 on the real service (stubs only), speaker accuracy on the glued file, memory over days.
 - 2026-12-30 · **Test build with the `stt` builder:** the first one (`~/stt-speakers/build-test.log`) was still downloading the CUDA base image at 18:52 UTC; nobody has started the
   second one. After `=== BUILD OK`: `mv build-test.log build-test-1.log`, copy the `Dockerfile` of the branch to `src/`, append `# проверка кэша` to `src/constraints.txt`,
   run `./build-test.sh > build-test-2.log 2>&1`, then remove that line. Expected: the torch layer is CACHED, no `Downloading` of torch, the other packages come from the pip
   cache. Then propose to the user how to build the prod image with `stt`.
+- 2026-12-30 · **The second build is queued, do not start it by hand.** `val/chain.sh` runs on orange under `nohup`: it waits for `=== BUILD OK`, renames the log to `build-test-1.log`, puts the
+  `Dockerfile` of the branch into `src/`, runs the second build into `build-test-2.log` and restores `src/constraints.txt` (copy: `val/constraints.orig`). The end is a line `CHAIN: ...` in
+  `val/chain.log`. At 19:01 UTC the first build was downloading the CUDA packages of torch. **Left in step 6:** read the result, then propose how to build the prod image with `stt`.
+  The image tested in Validation, `f4f2c06a53b8`, comes from the older `Dockerfile`; an image from the new one has not run yet.
