@@ -168,4 +168,4 @@ def test_submit_passes_options_and_language(tmp_path, fake_backends):
     for language in (None, "", "kk"):
         model.submit(pcm, language, True, "id", 0.0).result(5)
     options = {"head": "e2e"}
-    assert model.engine._backend.calls == [("ru", True, options), ("ru", True, options), ("kk", True, options)]
+    assert model.backend.calls == [("ru", True, options), ("ru", True, options), ("kk", True, options)]

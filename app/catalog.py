@@ -4,6 +4,7 @@ import importlib
 import logging
 from concurrent.futures import Future
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from .audio import PcmFile
@@ -21,10 +22,11 @@ class ModelNotFoundError(LookupError):
 
 @dataclass(frozen=True)
 class Model:
-    """Публичное имя: движок и то, что передаётся ему с каждым запросом."""
+    """Публичное имя: движок, его бэкенд и то, что передаётся бэкенду с каждым запросом."""
 
     name: str
     engine: Engine
+    backend: Backend
     options: dict[str, Any]
     language: str | None
 
@@ -32,9 +34,8 @@ class Model:
         self, pcm: PcmFile, language: str | None, words: bool, request_id: str, decode_seconds: float
     ) -> Future[Transcript]:
         """Ставит запрос в очередь движка; язык запроса важнее языка из конфигурации."""
-        return self.engine.submit(
-            Job(request_id, self.name, pcm, language or self.language, words, self.options, decode_seconds)
-        )
+        work = partial(self.backend.transcribe, pcm, language or self.language, words, self.options)
+        return self.engine.submit(Job(request_id, self.name, work, pcm.duration, decode_seconds))
 
 
 class Catalog:
@@ -71,9 +72,9 @@ class Catalog:
                 self.failed[name] = str(e)
 
         # WHY: потоки запускаются после проверки всех движков — при ошибке останавливать нечего.
-        self.engines = {name: Engine(name, backend, config.max_queue) for name, backend in backends.items()}
+        self.engines = {name: Engine(name, config.max_queue) for name in backends}
         self.models = {
-            model: Model(model, engine, options, config.engines[name].language)
+            model: Model(model, engine, backends[name], options, config.engines[name].language)
             for name, engine in self.engines.items()
             for model, options in config.engines[name].models.items()
         }

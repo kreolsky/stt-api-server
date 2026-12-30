@@ -1,6 +1,6 @@
 # Speaker separation inside the service
 
-**Date:** 2026-12-30 · **Size:** L, branch `feat/speakers` from `dev` · **Status:** approved by the user on 2026-12-30, no code yet
+**Date:** 2026-12-30 · **Size:** L, branch `feat/speakers` from `dev` · **Status:** approved by the user on 2026-12-30, in progress, see `## Progress`
 
 ## Intent
 
@@ -207,3 +207,6 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   - Orange, seen this day: `stt-phase4-new-1` is stopped, its image `stt-api-server:phase4` is the same as `whisper-api:latest` (`eea1b5002b00`);
     recordings in `/home/serge/stt-v2-phase4/rec` and `rec2`, comparison scripts `cmp4.py` and `live4.py` beside them. GPU 1 had 9.1 GB free. The prod checkout is at `bda868b`.
   - Read files one at a time: `app/`, the pilot, the tests and the lock files together took about 100k tokens of context.
+- 2026-12-30 · **Step 2 done, step 1 proven.** Stand: container `stt-speakers-new-1`, `orange:/home/serge/stt-speakers/` (`compose.yml`, `src`, `cfg`,
+  `cmp.py`), port 5043, GPU 1; code goes there by `rsync` of `app/ server.py client.png` into `src/`, then `docker restart`. `cmp.py` against prod: `same 17/17`
+  (wav, mp3, opus, 3gp, webm, m4a; 4 s to 12.6 min; three models). A 0.01 s file: 500 on 5042, 200 with `"text":""` on 5043.

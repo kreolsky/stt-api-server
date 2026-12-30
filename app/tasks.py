@@ -19,9 +19,9 @@ Result = dict[str, Any] | str
 
 @dataclass
 class Task:
-    """job — задание движка; result или error — итог, готовый для клиента."""
+    """jobs — задания движков; result или error — итог, готовый для клиента."""
 
-    job: Future[Any]
+    jobs: tuple[Future[Any], ...]
     result: Result | None = None
     error: dict[str, Any] | None = None
     finished_at: float | None = None
@@ -30,7 +30,7 @@ class Task:
     def status(self) -> str:
         if self.finished_at is not None:
             return "completed" if self.error is None else "failed"
-        return "running" if self.job.running() or self.job.done() else "pending"
+        return "running" if any(job.running() or job.done() for job in self.jobs) else "pending"
 
 
 class TaskStore:
@@ -42,11 +42,11 @@ class TaskStore:
         # WHY: цикл событий держит только слабые ссылки на свои задачи.
         self._running: set[asyncio.Task[None]] = set()
 
-    def start(self, job: Future[Any], outcome: Coroutine[Any, Any, Result]) -> str:
-        """Запускает outcome — ожидание job и подготовку ответа; возвращает идентификатор задачи."""
+    def start(self, jobs: tuple[Future[Any], ...], outcome: Coroutine[Any, Any, Result]) -> str:
+        """Запускает outcome — ожидание jobs и подготовку ответа; возвращает идентификатор задачи."""
         self._drop_expired()
         task_id = str(uuid.uuid4())
-        task = self._tasks[task_id] = Task(job)
+        task = self._tasks[task_id] = Task(jobs)
         running = asyncio.create_task(self._run(task_id, task, outcome))
         self._running.add(running)
         running.add_done_callback(self._running.discard)

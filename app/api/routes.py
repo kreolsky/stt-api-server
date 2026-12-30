@@ -114,9 +114,9 @@ def create_router(config: ServiceConfig, catalog: Catalog, pipeline: Pipeline, t
         submission = await submit(form)
 
         async def outcome() -> Result:
-            return await finish(submission, await asyncio.wrap_future(submission.future), form)
+            return await finish(submission, await pipeline.result(submission), form)
 
-        return JSONResponse({"task_id": tasks.start(submission.future, outcome())}, 202)
+        return JSONResponse({"task_id": tasks.start(submission.jobs, outcome())}, 202)
 
     @router.get("/v1/tasks/{task_id}")
     async def task_status(task_id: str) -> dict[str, Any]:
