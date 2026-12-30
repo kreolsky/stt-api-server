@@ -1,6 +1,6 @@
 # Service layer v2: new Python shell, existing GigaAM and TinyASR adapters
 
-**Date:** 2026-12-30 · **Status:** phases 1-3 done, next: phase 0 (user's recordings) and phase 4 · **Size:** L, branch `feat/service-layer` from `dev`
+**Date:** 2026-12-30 · **Status:** phases 0-4 done, next: deploy the router fix, then phase 5, both on the user's word · **Size:** L, branch `feat/service-layer` from `dev`
 
 ## Start here (new session)
 
@@ -397,3 +397,57 @@ Decode tests use real `ffmpeg` and generated files.
   - Not proven: real recordings (phase 0), files near 25 s, 3-hour files, `video-tools`, multilingual over HTTP, AMR inside 3gp.
   - For phase 6: `whisper.service` (the old conda rollback) cannot start the new code, and `.claude/rules/testing.md` must describe
     running the tests inside the image.
+- 2026-12-30 · **Phases 0 and 4 done** on the user's 11 real recordings (4.5-43 min, m4a). Nothing is deployed.
+  - The recordings had no short files, other formats or silence. These were cut and re-encoded from them (4-150 s; wav, mp3,
+    webm, m4a, 3gp with AAC and AMR, opus, flac; several near 25 s), plus two synthetic silences.
+  - Old: code `ac5a30f`, image `whisper-api:pre-service-v2`, port 5044. New: image `stt-api-server:phase4`, built from
+    `03cd7e9` with the final `constraints.txt`, `pip check` clean, port 5043. Both on GPU 1, all five models.
+  - Two passes of the old code: 580 of 580 identical. Old against new: 517 of 517 identical in text, segments and model name.
+    90 more requests hit 9 cuts that came out empty by mistake: the old code gave 500 or an empty text, the new one 400.
+  - Median time, old and new, before another load started on GPU 1: `gigaam` up to 16 s 0.35 and 0.17 s, 20-26 s 0.53 and
+    0.34 s; `tinyasr` about the same.
+  - Passed: aliases, 404, seven refused inputs, all formats, different heads for both GigaAM models, OpenAI SDK 3.76.1, async, 20
+    parallel requests (`/health` within 17 ms).
+  - Passed with `config.orange.json`: multilingual names give 404; of 75 async requests 66 were accepted and 9 got 503. On
+    `docker stop` the running job finished, 64 queued ones failed, exit code 0 after 5 s.
+  - Not proven: only 1 of the 8 other recordings was compared in full (43 min, without `tinyasr`), besides three of 9-13 min; 3-hour
+    files (dropped by the user); `video-tools`; `srt` and `vtt` in a player; stopping through compose, which the user runs.
+  - The user considers 30-50 requests enough for such a comparison.
+  - The user set backward compatibility as the only goal here: no checks of `video-tools` or players.
+  - Left on orange: `~/stt-v2-phase4` (mode 700) with copies of the recordings and transcripts, and two stopped containers.
+- 2026-12-30 · **Router checked** (`server-ai-api` on 10.10.1.50, `~/docker/server-ai-api`, read-only, over ssh; the `-ext`
+  instance forwards to the first one).
+  - Safe: it already expects `error` as an object (`src/providers/base.py:193`), and sends only `gigaam`, `gigaam-raw`, `tinyasr`.
+  - **Incompatible, blocks phase 5:** for `return_timestamps=true` it drops that field and sends `response_format=verbose_json`
+    (`base.py:536-538`). The old service ignored it and returned plain `json`; the new one returns `segments`, but without
+    `duration_seconds`, `processing_time` and `model`. Proposed fix: add these three fields to `verbose_json` (`app/api/formats.py`).
+  - **Open:** it passes the client's `text`, `srt`, `vtt` on and then calls `response.json()` (`base.py:307`), which fails on plain text.
+    Before, such clients got JSON. Next step: look in the router's logs for `response_format` values in real requests.
+- 2026-12-30 · **Router, continued.** Nothing is deployed; prod and the router were not touched.
+  - Logs do not answer the open question: the router runs at `LOG_LEVEL=INFO` and writes form parameters only at debug. Its
+    `usage.db` has clients and models, but no `response_format`. The old service does not log it either.
+  - Client sources: `lore` (`backend/transcription.py:82-94`) sends only `file` and `model`; `video-tools` calls orange directly by
+    default. Not checked, the source is not on the Mac: `dead-internet`, `cir-code`/`code.cir`, `cir-dsh`, `school`, external `panda`.
+  - Done: `verbose_json` now also has `duration_seconds`, `processing_time` and `model`, pinned as INVARIANT; `test_verbose_json`
+    updated. 90 tests pass on the Mac, 6 need torch.
+  - Checked with the router's own `Provider.transcriptions` (`base.py` identical to the deployed file) against port 5043, 4 requests,
+    code `03cd7e9` WITHOUT the new fields: `return_timestamps=true` works; `text`, `srt`, `vtt` give the client 502
+    `provider_invalid_response`. With the old service the same requests return JSON.
+  - Then, with the new `formats.py` on the test stand, 6 requests through the same router class: `duration_seconds`,
+    `processing_time` and `model` are present for `gigaam`, `gigaam-raw` and `tinyasr`, 5 s and 25 s files.
+  - **Router fixed** in `../llm-api-gateway` (branch `dev`, not deployed): a plain-text answer to `text`/`srt`/`vtt`
+    is passed on as text; a JSON answer stays JSON, so it works with the old service too. 817 unit tests and all gates pass.
+    Driven locally over HTTP, ext router -> main router -> new service with a stub model: all five formats give 200.
+  - **Before phase 5:** deploy the router fix to BOTH instances, `server-ai-api` and `server-ai-api-ext`.
+  - Not proven: the fixed router with the new service and a real model; new fields on a file over 25 s; what formats
+    the unchecked clients send. After phase 5 a client that asked for `text`, `srt` or `vtt` gets that format, not JSON.
+  - The test containers are removed; `~/stt-v2-phase4/src` on orange holds the new `formats.py`.
+- 2026-12-30 · **Review of both changes done, no code findings**; committed here and in `../llm-api-gateway` (`dev`), not pushed or
+  deployed.
+  - Tests: 817 in the router (its `.venv`), 90 here with the pinned FastAPI, 6 need torch.
+  - The fixed `Provider` class, run on the Mac against the running old service: `json`, `text`, `srt`, `vtt` and `return_timestamps`
+    all return JSON, as before. Against the `gigaam-speakers` pilot (port 5053) `text` returns plain text; the deployed router
+    parses every answer as JSON, so it should give 502 there now (not checked on prod).
+  - Both router instances run `c2a9091`. Deploying `dev` also ships `8dee789` (non-streaming chat completions for anthropic-type
+    models).
+  - Before phase 5: merge `dev` into this branch, it is 6 commits behind. The only conflict is `plans/BACKLOG.md`, keep both sides.

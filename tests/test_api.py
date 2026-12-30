@@ -146,17 +146,23 @@ def test_return_timestamps(start, wav):
 
 def test_verbose_json(start, wav):
     client = start()
+
+    def ask(**extra):
+        body = _post(client, wav, response_format="verbose_json", language="ru", **extra).json()
+        assert body.pop("processing_time") > 0
+        return body
+
     segments = [
         {"id": 0, "start": 0.0, "end": 1.2, "text": "Раз, <два>."},
         {"id": 1, "start": 1.3, "end": 2.0, "text": "Три"},
     ]
     base = {"task": "transcribe", "language": "ru", "duration": 2.0, "text": "Раз, <два>. Три"}
-    fields = {"response_format": "verbose_json", "language": "ru"}
-    assert _post(client, wav, **fields).json() == {**base, "segments": segments}
-    words = _post(client, wav, **fields, **{"timestamp_granularities[]": "word"}).json()
+    base |= {"duration_seconds": 2.0, "model": "m"}
+    assert ask() == {**base, "segments": segments}
+    words = ask(**{"timestamp_granularities[]": "word"})
     assert words["words"][0] == {"word": "Раз,", "start": 0.0, "end": 0.6}
     assert "segments" not in words
-    both = _post(client, wav, **fields, **{"timestamp_granularities[]": ["word", "segment"]}).json()
+    both = ask(**{"timestamp_granularities[]": ["word", "segment"]})
     assert both == {**words, "segments": segments}
 
 

@@ -43,11 +43,14 @@ def _json(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) 
 
 def _verbose_json(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> dict[str, Any]:
     """Поля OpenAI, кроме статистики декодера Whisper (tokens, avg_logprob и прочее): у этих моделей её нет."""
+    # INVARIANT: verbose_json содержит все поля json-ответа (info).
+    # Why: роутер заменяет return_timestamps=true на verbose_json, а его клиенты раньше получали обычный json.
     body: dict[str, Any] = {
         "task": "transcribe",
         "language": transcript.language or "",
         "duration": info["duration_seconds"],
         "text": transcript.text,
+        **info,
     }
     words = transcript.words or []
     if not options.granularities or "segment" in options.granularities:
