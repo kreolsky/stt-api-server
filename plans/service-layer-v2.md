@@ -1,6 +1,6 @@
 # Service layer v2: new Python shell, existing GigaAM and TinyASR adapters
 
-**Date:** 2026-12-30 · **Status:** phases 0-4 done, router fix deployed, next: merge `dev`, then phase 5 on the user's word · **Size:** L, branch `feat/service-layer` from `dev`
+**Date:** 2026-12-30 · **Status:** phases 0-5 done, prod runs the new service, next: the one-day check, then phase 6 · **Size:** L, branch `feat/service-layer` from `dev`
 
 ## Start here (new session)
 
@@ -462,3 +462,15 @@ Decode tests use real `ffmpeg` and generated files.
     from `8dee789`.
   - **Next:** merge `dev` into this branch (conflict only in `plans/BACKLOG.md`, keep both sides), run the tests, then propose
     phase 5 and wait for the user.
+- 2026-12-30 · **Phase 5: switched**, on the user's word. `dev` is merged into the branch (`cfca9af`), the branch into `dev` (`bda868b`,
+  pushed). Prod runs `bda868b` since 14:39 UTC with image `stt-api-server:phase4`, retagged `whisper-api:latest`: its build inputs equal
+  the merged ones, so nothing was rebuilt. `/health` answered 19 s after the switch began.
+  - Tests after the merge: 90 pass on the Mac with the pinned versions, 6 need torch and were not rerun.
+  - Direct, real model: 6 of 6 requests equal to the old code in text and segments (webm, mp3, 3gp; three models); `whisper-1`
+    and `srt` work; an unknown model gives 404, a non-audio file 400.
+  - Through the routers: 5 requests on main, 3 on ext, all 200; `text` and `srt` arrive as plain text, the rest as JSON.
+  - After 16 minutes: no restarts, no warnings, 1994756 kB. Only one successful transcription in that time was not ours.
+  - Rollback on orange: `git switch -c rollback-v1 ac5a30f`, `docker tag whisper-api:pre-service-v2 whisper-api:latest`,
+    `docker compose up -d --no-build`. The routers stay as they are.
+  - Not proven: a day of real traffic, memory growth, long files on prod, what formats the unchecked clients send.
+  - **Next:** the one-day check (`plans/BACKLOG.md`), then phase 6.
