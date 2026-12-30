@@ -1,0 +1,202 @@
+# Speaker separation inside the service
+
+**Date:** 2026-12-30 · **Size:** L, branch `feat/speakers` from `dev` · **Status:** approved by the user on 2026-12-30, no code yet
+
+## Intent
+
+- The speaker separation of the pilot (`gigaam-speakers`, port 5053) becomes part of the new service on port 5042.
+- Refactoring the architecture is allowed where it makes sense.
+
+## Read first
+
+- `app/engine.py`, `app/pipeline.py`, `app/catalog.py` — whole files; the plan changes all three.
+- `app/transcript.py:12` (`Word.join`), `:28` (`Transcript`); `app/api/formats.py`; `app/api/routes.py:42` (`_read_form`).
+- `pilots/gigaam-speakers/diarizer.py`, `turns.py` — the code to move; `server.py:109` (`_parse_form`) — refusals to keep.
+- `app/backends/gigaam.py:123` — the INVARIANT that cuDNN is off.
+- `plans/gigaam-speakers-pilot.md`, section Behaviour — the answer shapes and the assembly rule.
+- `.claude/rules-scoped/*`, `CLAUDE.md` and `.claude/rules/testing.md` still describe the code deleted by service v2. Where they differ, the code
+  is right. Tests run on the Mac with the pinned versions; those that need torch run on orange in a throwaway
+  container of the image, after `pip install pytest` in it.
+
+## Facts, measured 2026-12-30
+
+Throwaway container from `whisper-api:latest` (`eea1b5002b00`) on GPU 1, the pilot's `Diarizer`, three recordings, two copies of each:
+
+| cuDNN | 9.4 min | 12.6 min | 9.5 min | Turns |
+|---|---|---|---|---|
+| on | 2.9 s | 3.6 s | 2.9 s | reference |
+| off | 10.3 s | 13.4 s | 10.2 s | identical |
+
+- The `allow_tf32` flags change neither time nor turns. Peak GPU memory is 1.4 GB (reserved by torch).
+- `pyannote.audio==4.2.0` installs into the current image, `pip check` is clean, and it runs with the static `ffmpeg`.
+- `cudnn.enabled` is one flag for the whole process.
+- A 0.01 s file gives 500 on port 5042 (`gigaam`) and 200 with empty text on 5053. 0.05 s and 0.12 s give 200 on both.
+- Three hours took pyannote 95 s with cuDNN on (concept). Off, at the same ratio, it would exceed the 300 s sync limit.
+
+## Decisions
+
+The user's: move the feature into the new service; refactoring is allowed. From the pilot: pyannote `community-1`, variant `shared_fp16`,
+the name `gigaam-speakers`, `diarized_json` and plain text with turns. Keeping these transcripts in
+history (7) and not waiting for the week of pilot use (8). Everything else below is the author's.
+
+**1. The diarizer is a second engine, not a part of the GigaAM backend.** Both engines get the same PCM file at the same time and work in
+parallel; the pipeline joins the words with the turns. GigaAM is not loaded twice, and ordinary requests wait for recognition only.
+
+```text
+upload -> PCM -+-> engine gigaam   -> words -+-> assembly -> Transcript.utterances -> format
+               +-> engine speakers -> turns -+
+```
+
+**2. pyannote runs in a child process.** The parent keeps cuDNN off for GigaAM, the child keeps it on. In one process it is either 3.5 times
+slower, or the engines must exclude each other and short requests wait for long recordings. Two more gains: clustering does not hold the
+parent's GIL, and an out-of-memory kill of the child does not stop the service. The price: about 1.7 GB of host memory and one small module.
+
+**3. `Engine` stops knowing about transcripts.** `Job` carries `work: Callable[[], T]` and the audio duration (for the log line) instead of `pcm`, `language`, `words`, `options`; `Engine(name,
+max_queue)` is one thread plus one bounded queue. `Model.submit` builds the call to the backend. The `Backend` protocol does not change.
+
+**4. A speaker model is a name over another model**, so any backend with word times can get speakers through the config:
+
+```json
+"speakers": {
+  "enabled": true, "weights_path": "/home/text-generation/models/pyannote-community-1",
+  "device_id": 1, "max_audio_hours": 3,
+  "models": { "gigaam-speakers": "gigaam" }
+}
+```
+
+- The section is optional; `config.json` does not get it. Only `gigaam-speakers` is enabled.
+- Startup fails on: an unknown base, a name that repeats a model or an alias, an engine called `speakers`, a speaker model as `default_model`.
+  Aliases may point to speaker models.
+- Diarizer failed to load: the service starts, the names give 404, `speakers` is listed in `failed_engines`. This is the v2 rule for
+  non-default engines; the concept says "do not start", which would stop `gigaam` too.
+
+**5. The 3 hour limit stays, for speaker models only** (400 `invalid_audio`), as in the pilot. Clustering keeps a distance for each pair of windows, so memory
+grows with the square of the length, on a host shared with other services.
+
+**6. Answers of a speaker model:**
+
+| `response_format` | Answer |
+|---|---|
+| `json` (default) | `text` holds the turns, as in the pilot (Lore reads it), plus the usual `duration_seconds`, `processing_time`, `model` |
+| `text` | the turns |
+| `diarized_json` | the pilot's shape, plus the same three fields |
+| `verbose_json`, `srt`, `vtt`, `return_timestamps=true` | 400: the message names the accepted formats |
+
+- `num_speakers`, `min_speakers`, `max_speakers`: whole numbers 1-50, min ≤ max, otherwise 400.
+- `stream=true` and `known_speaker_names` / `known_speaker_references` (with or without `[]`): 400 for speaker models. For other models all of
+  these fields are ignored, as today, even with a bad value: take them from `await request.form()`, not from typed `Form`
+  parameters (a file part would fail there too), and check them once the model is known. `diarized_json` with another model: 400.
+
+**7. Expected differences from the pilot:** one or two words (float32 PCM instead of 16-bit), lower case at chunk joins (`_join_segments`),
+times in whole milliseconds, a newline at the end of `text`, and 504 for a sync request after 300 s including the queue (async has no limit). History keeps these transcripts for 30 days like all others; the pilot stored nothing. **Confirmed by the user on 2026-12-30.**
+The history record carries the segments with speakers whatever the `response_format`; `Transcript.text` itself is the words without labels.
+
+**8. The transfer does not wait for the week of pilot use** that the concept planned (section «План», item 3): the pilot stays available until step 9.
+**Confirmed by the user on 2026-12-30.**
+
+review: r1 — 3 blockers and 12 smaller findings applied, 1 dropped (the map of names stays: the concept asks not to tie speakers to GigaAM); r2 — clean, 4 nits applied
+
+## Layout
+
+```text
+app/speakers/__init__.py
+app/speakers/assembly.py    Turn, Utterance, assign words to turns, speaker letters   (from turns.py; no torch)
+app/speakers/worker.py      child process: start, call, restart                        (no torch)
+app/speakers/pyannote.py    Diarizer with the shared embedding pass                    (from diarizer.py; runs only in the child)
+```
+
+**`worker.py`.** `multiprocessing.get_context("spawn")`, `Process(daemon=True)`, one `Pipe`. Not `ProcessPoolExecutor`: it stays broken after a
+crash. Not `multiprocessing.Pool`: a job of a killed worker never ends.
+
+- The constructor starts the child and waits for "ready" or the load error, which it raises.
+- `diarize(pcm, counts)` sends the path and returns the turns; an error in the child arrives as an exception with its traceback text.
+- `EOFError` or a broken pipe means that the child died: this job fails (500), the next one starts a new child.
+- The parent closes its copy of the child's end, otherwise `EOFError` never comes. The child leaves its loop on `EOFError`, because
+  `server.py:62` ends the parent with `os._exit`, which skips the cleanup of `multiprocessing`.
+- The child ignores SIGINT. Heavy imports happen in the child only. The function that builds the model is a parameter, so tests pass a stub.
+  `spawn` pickles it by module name, so it is a small function in `worker.py` that sets the environment variables and only then imports `pyannote.py`;
+  passing `Diarizer` itself would import pyannote in the parent.
+
+**`pyannote.py`.** `cudnn.enabled = True` once at the start, with an `INVARIANT:` + `Why:` that this module never loads in the parent.
+`_fast_flags` and the TF32 flags go away. `resolve_device` replaces `.cuda()`. Read float32 PCM instead of WAV. Keep the check
+of `embedding_exclude_overlap` and the `WHY:` comments. `PYANNOTE_METRICS_ENABLED=0` and `HF_HUB_OFFLINE=1` are set in the child before
+the import. Below 0.1 s return no turns.
+
+**`assembly.py`.** Uses `transcript.Word` and `join_words`. The assembly rule is the pilot's. TinyASR's `join` words need a rule of their own when that
+model gets speakers, not now.
+
+**`pipeline.py`.**
+
+- `Submission.future` becomes `jobs: tuple[Future, ...]`. `Pipeline.result(submission)` waits for all of them, cancels the rest when one fails, and
+  returns the `Transcript`; `wait` is `result` with the timeout and cancels every job. Both routes use these two.
+- INVARIANT to keep: the request folder is deleted when the **last** job no longer reads the file, whatever the client does. That includes
+  the case where the first job is accepted and the second queue is full: cancel the first, and delete after it ends.
+- A task is `running` as soon as one of its jobs is; `TaskStore.start` takes the tuple of jobs.
+- Words are always requested for a speaker model.
+
+**`formats.py`, `errors.py`.** `Transcript` gets `utterances: list[Utterance] | None`. Parameters that do not suit the model raise `ParameterError(param,
+message)` → 400 `invalid_parameter`, before the file is decoded.
+
+## Order
+
+1. **Short audio.** Below 0.1 s the GigaAM backend returns an empty `Transcript` without calling the model. Test.
+2. **Refactoring without new behaviour:** decision 3 and the `jobs` tuple. In existing tests only the construction of `Engine` and `Job` changes, the
+   assertions stay. Compare with prod as in Validation 1 before going on.
+   **Stand on orange:** repeat the setup of the stopped container `stt-phase4-new-1` (`orange:/home/serge/stt-v2-phase4/compose.yml`, service `new`): only GPU 1 visible, `127.0.0.1:5043` → 5042, code from
+   a separate checkout, config from a separate mounted directory. Do not touch `config.orange.json`: the hook refuses edits of it on the server, and a
+   committed edit would move prod. With one visible card use `device_id` 0 for `gigaam` and `speakers`. No `--rm`: the hook takes it for `rm` (`plans/BACKLOG.md`).
+3. **`app/speakers/`** with tests: move `test_turns.py`; `worker.py` with a stub model: answer, exception, killed child and restart, exit of
+   the child when the parent disappears.
+4. **Config, catalog, pipeline, API**, and tests over real uvicorn as in `tests/test_api.py`: every row and refusal of decision 6, one failed job of
+   two, a full second queue, timeout, folder deletion, over 3 h. Add `app/speakers/` to `SCOPED_RULES` in `.claude/scripts/agent_hooks.py`.
+5. **Image.** `requirements.txt`: `pyannote.audio==4.2.0`. `constraints.txt`: add the pins of `pilots/gigaam-speakers/constraints.txt` that are missing,
+   except leftovers of the old image (`accelerate`, `blinker`, `Flask`, `Flask-Cors`, `itsdangerous`, `python-magic`, `regex`, `tokenizers`, `transformers`,
+   `waitress`, `Werkzeug`); existing pins win. Correct the comment above `gigaam` in `requirements.txt`: it says pyannote is not needed. Build as `stt-api-server:speakers`, not `whisper-api:latest`. Then `pip check`.
+6. **`/review`, then Validation** on the stand of step 2 with the new image and the `speakers` section.
+7. **Switch, on the user's word,** and not before the one-day check of v2 in `plans/BACKLOG.md` (2026-12-31 14:40 UTC): a restart would erase its
+   baseline. Add the `speakers` section to `config.orange.json`, merge into `dev`, push. On orange:
+   `docker tag whisper-api:latest whisper-api:pre-speakers`, `docker tag stt-api-server:speakers whisper-api:latest`, `git pull --ff-only`,
+   `docker compose up -d --no-build`. Neither procedure of the `/deploy` skill fits: `restart` keeps the old image, where the service looks healthy but
+   `gigaam-speakers` gives 404; `--build` replaces the tested image. Then check that `failed_engines` is empty. The pilot keeps running.
+8. **Router, on the user's word.** `ssh docker`, `/home/serge/docker/server-ai-api/config/models.yaml`: `stt/gigaam/speakers` → provider `transcriber`.
+   Back up into `config/.backups` first; hot reload takes 5 s. Check with both Lore keys.
+9. **After a few days, on the user's word:** remove the pilot container, its images, `~/gigaam-speakers`, the provider `transcriber-speakers` and
+   `pilots/gigaam-speakers/`. Delete its two lines from `plans/BACKLOG.md`; carry the check of a real recording over an hour to the service, and
+   add a memory check of parent and child. README: the model and its parameters. Close the concept through `/concept`.
+
+Rollback: step 8 back to `transcriber-speakers`; step 7 by `git switch -c rollback-speakers <previous commit>`,
+`docker tag whisper-api:pre-speakers whisper-api:latest`, `docker compose up -d --no-build`; before the next pull, `git switch dev`. Until step 9 the pilot is ready to take over.
+
+## Risks
+
+- **GPU 1 is shared:** 9.5 GB was free with the pilot running. Check `nvidia-smi` before steps 6 and 7.
+- **Host memory:** the child adds about 1.7 GB; 77 GB is available.
+- **A long recording still holds the GigaAM queue** for its recognition time, as it does today.
+- **The image build** depends on github.com, which orange reaches badly. Repeat the build.
+
+## Not doing
+
+- Speakers for `gigaam-raw`, `tinyasr`, multilingual; separate channels; speaker names; subtitles with speakers; streaming.
+- Changes in the router's code: it still drops `num_speakers`, `min_speakers`, `max_speakers`. Phase 6 (documentation) of service v2.
+
+## Validation
+
+The agent runs it on orange, 30-40 requests per comparison at most, and quotes the output.
+
+1. **Ordinary requests did not change:** `gigaam`, `gigaam-raw`, `tinyasr` on short and long files in wav, mp3, opus, 3gp, new service against port 5042:
+   equal text, segments and model name. Repeat a few while a recording is being diarized: same text, and note the time.
+2. **Speakers against the pilot on 5053:** three recordings, m4a, mp3, opus, 3gp, `diarized_json`. Both services get the same file; lower-case the
+   saved answers, then `compare.py`. Text and speaker ≥ 0.99 for every format, m4a also 11 / 3 / 12 speakers. If a lossy file misses the
+   threshold, show the user the numbers and the differing words; do not lower it.
+3. **Time:** a 10 minute recording takes no longer than in the pilot (5.5-10.8 s). `/health` under 1 s meanwhile.
+4. **Three hours:** one glued file, sync and async; it supports the 3 hour limit. Record time and the memory of parent and child.
+5. **Refusals** of decision 6, 0.01 s, silence, `no-such-model`. The OpenAI SDK gets `TranscriptionDiarized`.
+6. **Child killed** (`docker exec … kill -9`): this request gives 500, `gigaam` keeps answering, the next speaker request succeeds.
+7. **`docker stop` during a speaker request:** it finishes with 200, exit code 0.
+
+Not proven by this: a real recording over an hour; accuracy of speakers (no manual markup); memory over days.
+
+## Progress
+
+- 2026-12-30 · Plan written, reviewed and approved by the user, with decisions 7 and 8. Not committed: the file is untracked in the main checkout.
+  No code exists. Next: step 1. Commits, and steps 7, 8 and 9, need the user's word.
