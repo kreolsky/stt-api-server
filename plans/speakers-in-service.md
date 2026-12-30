@@ -198,5 +198,12 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
 
 ## Progress
 
-- 2026-12-30 · Plan written, reviewed and approved by the user, with decisions 7 and 8. Not committed: the file is untracked in the main checkout.
-  No code exists. Next: step 1. Commits, and steps 7, 8 and 9, need the user's word.
+- 2026-12-30 · Plan written, reviewed and approved by the user, with decisions 7 and 8. The user approved one commit per step on
+  `feat/speakers` (not pushed yet); steps 7, 8 and 9 still need the user's word.
+- 2026-12-30 · **Step 1 done.** 91 passed, 6 skipped on the Mac with the pinned versions. Not proven: the real model was not called, so check a 0.01 s
+  file on the stand of step 2 (port 5042 gives 500 on it). **Next: step 2**, nothing of it is started.
+  - Tests on the Mac: `python3 -m venv <scratchpad>/venv`, then `pip install fastapi==0.170.5 uvicorn==0.58.0 python-multipart==0.0.37 httpx pytest
+    -c constraints.txt`. In the `dev` conda environment 2 tests of `tests/test_api.py` fail because of its older FastAPI, not because of the code.
+  - Orange, seen this day: `stt-phase4-new-1` is stopped, its image `stt-api-server:phase4` is the same as `whisper-api:latest` (`eea1b5002b00`);
+    recordings in `/home/serge/stt-v2-phase4/rec` and `rec2`, comparison scripts `cmp4.py` and `live4.py` beside them. GPU 1 had 9.1 GB free. The prod checkout is at `bda868b`.
+  - Read files one at a time: `app/`, the pilot, the tests and the lock files together took about 100k tokens of context.
