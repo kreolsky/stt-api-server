@@ -1,11 +1,11 @@
 # Service layer v2: new Python shell, existing GigaAM and TinyASR adapters
 
-**Date:** 2026-12-30 · **Status:** phases 1-2 done, **start at Phase 3** · **Size:** L, branch `feat/service-layer` from `dev`
+**Date:** 2026-12-30 · **Status:** phases 1-3 done, next: phase 0 (user's recordings) and phase 4 · **Size:** L, branch `feat/service-layer` from `dev`
 
 ## Start here (new session)
 
-- Everything needed is in this file. Read it, `.claude/rules/workflow.md` and `.claude/rules-scoped/*`, then begin
-  Phase 3 (see Progress at the end).
+- Everything needed is in this file. Read it, `.claude/rules/workflow.md` and `.claude/rules-scoped/*`, then continue
+  from the end of Progress.
 - Baseline is commit `ac5a30f`, which is what prod runs. This plan was untracked when written.
 - `docs/features/speaker-diarization-concept.md` belongs to another session. Do not edit or commit it.
 - Phase 0 waits for the user's recordings. It does not block phases 1-3, but phase 4 cannot be accepted and phase 5
@@ -366,4 +366,34 @@ Decode tests use real `ffmpeg` and generated files.
 - Not proven for phase 2: real recordings (phase 0), files near 25 s, records over 2.5 min, memory on 3-hour files.
 - Test copy on orange: `~/stt-v2-phase2` (`bench/compare.py`, `run.sh`). The conda env there has an older `gigaam`, so
   only the container checks real inference.
-- Next: Phase 3.
+- 2026-12-30 · **Phase 3: code written.** Verification is in the next entry.
+  - Done: old code and `tests/test_all.py` deleted; `app/audio.py`, `api/{routes,errors,formats}.py`, `main.py`, `tasks.py`,
+    `log.py`, `history.py`, `server.py`, both configs, requirements, `Dockerfile`, compose, `SCOPED_RULES`. The tests of
+    history, device choice and TinyASR language were rewritten in `tests/test_api.py` and `tests/test_core_backends.py`.
+  - Not in the layout above: `app/pipeline.py` (upload -> decode -> queue, sync timeout, shutdown), shared by both endpoints.
+  - Choices: an upload over the limit gives 413 (was 400); `return_timestamps` acts only on `json`; an async `result` is a string
+    for `text`/`srt`/`vtt`; `verbose_json` omits Whisper decoder statistics; its `language` is `""` when the backend reports none
+    (v4); `Transcript` got a `language` field; keep-alive is 75 s; no `/docs`.
+  - Static `ffmpeg`: BtbN `autobuild-2026-11-30-12-45`, n8.1 lgpl, sha256 in the `Dockerfile`. PCM comparison: next entry.
+  - `pip check` in `stt-api-server:phase1` is clean, which closes that open point of phase 1.
+- 2026-12-30 · **Phase 3 done**, committed to the branch, not pushed or deployed.
+  - The hanging tests: the fixture replaced `importlib.import_module` for the whole process, and `uvicorn` loads its protocols
+    through it. The fixture now uses `sys.modules`, and every wait has a limit.
+  - The failed image builds: orange loses 15-30% of connections to github.com. Retrying `docker build` is enough; downloads took
+    about 35 minutes. Image `stt-api-server:phase3`, `pip check` clean.
+  - 96 tests pass in the image (90 on the Mac with the pinned versions, 6 need torch). With the older fastapi 0.111 in the Mac's
+    `dev` environment 2 of them fail. The conda environment on orange has no fastapi.
+  - Both `ffmpeg` builds give byte-identical PCM on 19 files (wav, mp3, webm, m4a, 3gp, aac, opus, ogg, flac; 8-48 kHz). A 10-12 s
+    file takes 30-51 ms instead of 93-126 ms.
+  - `bench/compare3.py new` against `bench/old.json`: 260 of 260 identical, all five names.
+  - Live on port 5043, GPU 1, `config.orange.json`: 78 of 78 answers equal to prod; aliases, 404, 400, async, all formats and
+    the OpenAI SDK 3.76.1 work; 20 parallel requests finish, `/health` answers within 18 ms; on SIGTERM the running job got 200, three
+    waiting ones 503, exit code 0.
+  - `constraints.txt` got 10 transitive packages after the build. `pip install --dry-run` accepts them, but the image was not
+    rebuilt with the final file; phase 4 does that.
+  - Review finding, fixed with the user's approval: after an unexpected exception (500) the connection was closed without
+    warning, so the next request on it could fail, and the 500 had no CORS header. Such errors are now answered by a middleware in
+    `api/errors.py`. Checked live by disabling `ffmpeg` in the test container: 500 with CORS, then 200 on the same connection.
+  - Not proven: real recordings (phase 0), files near 25 s, 3-hour files, `video-tools`, multilingual over HTTP, AMR inside 3gp.
+  - For phase 6: `whisper.service` (the old conda rollback) cannot start the new code, and `.claude/rules/testing.md` must describe
+    running the tests inside the image.

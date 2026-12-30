@@ -8,7 +8,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any
 
-from .audio_decode import PcmFile
+from .audio import PcmFile
 from .backends.base import Backend
 from .transcript import Transcript
 

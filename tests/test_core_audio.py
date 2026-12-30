@@ -6,8 +6,8 @@ import subprocess
 
 import pytest
 
-from app import audio_decode
-from app.audio_decode import AudioError, Decoder, decode
+from app import audio
+from app.audio import AudioError, Decoder, decode
 
 TONE = ["-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=44100"]
 VIDEO = ["-f", "lavfi", "-i", "color=size=64x64:duration=2:rate=5"]
@@ -39,7 +39,7 @@ def test_formats(tmp_path, name):
     pcm = decode(source, target, 60)
     assert pcm.duration == pytest.approx(2, abs=0.15)
     samples = array.array("f", target.read_bytes())
-    assert len(samples) == round(pcm.duration * audio_decode.SAMPLE_RATE)
+    assert len(samples) == round(pcm.duration * audio.SAMPLE_RATE)
     assert 0.05 < max(samples) <= 1
 
 
@@ -78,7 +78,7 @@ def test_duration_limit(tmp_path):
     with pytest.raises(AudioError, match="longer"):
         decode(source, tmp_path / "out", 0.5)
     # -t останавливает ffmpeg через секунду после предела.
-    assert (tmp_path / "out").stat().st_size == 1.5 * audio_decode.BYTES_PER_SECOND
+    assert (tmp_path / "out").stat().st_size == 1.5 * audio.BYTES_PER_SECOND
 
 
 def test_decoder(tmp_path, monkeypatch):
@@ -99,7 +99,7 @@ def test_hung_ffmpeg_is_killed(tmp_path, monkeypatch):
     # WHY: первый запуск нового файла на macOS может занять больше секунды.
     subprocess.run([fake, "warm-up"], check=True)
     monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setattr(audio_decode, "_TIMEOUT_S", 1)
+    monkeypatch.setattr(audio, "_TIMEOUT_S", 1)
     with pytest.raises(AudioError, match="not finished"):
         decode(tmp_path / "input", tmp_path / "out", 60)
     with pytest.raises(ProcessLookupError):

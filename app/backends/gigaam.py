@@ -5,7 +5,7 @@ import re
 from dataclasses import replace
 from typing import Any
 
-from ..audio_decode import BYTES_PER_SAMPLE, SAMPLE_RATE, PcmFile
+from ..audio import BYTES_PER_SAMPLE, SAMPLE_RATE, PcmFile
 from ..config import ConfigError, check_keys, check_type
 from ..transcript import SENTENCE_END, Segment, Transcript, Word, ms_to_seconds
 
@@ -154,7 +154,8 @@ class GigaAMBackend:
         # INVARIANT: обе головы, e2e и raw, доступны у обеих моделей GigaAM; голову выбирает запрос.
         # Why: клиентам нужен и оформленный, и сырой текст.
         result = heads[options["head"]]
-        return self._from_longform(result, words) if longform else self._from_short(result, words)
+        transcript = self._from_longform(result, words) if longform else self._from_short(result, words)
+        return replace(transcript, language=tag)
 
     @staticmethod
     def _from_short(result: Any, words: bool) -> Transcript:

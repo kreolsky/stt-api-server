@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.audio_decode import BYTES_PER_SECOND, PcmFile
+from app.audio import BYTES_PER_SECOND, PcmFile
 from app.backends import tinyasr
 from app.backends.gigaam import GigaAMBackend
 from app.backends.tinyasr import TinyASRBackend
@@ -160,3 +160,50 @@ def test_group_words():
     ]
     assert group_words([]) == []
     assert join_words([]) == ""
+
+
+@pytest.mark.parametrize(
+    ("language", "detected", "used"),
+    [(" UK ", "en", "uk"), (None, "en", "en"), ("auto", "en", "en"), ("de", "en", "en"), ("auto", None, "ru")],
+)
+def test_tinyasr_language(monkeypatch, language, detected, used):
+    backend = TinyASRBackend.__new__(TinyASRBackend)
+    backend.languages = ["en", "ru", "uk"]
+    monkeypatch.setattr(backend, "_detect_language", lambda audio: detected)
+    assert backend._resolve_language(language, b"") == used
+
+
+@pytest.mark.parametrize(
+    ("settings", "gpus", "device"),
+    [
+        ({"device_id": 1}, 2, "cuda:1"),
+        ({"device_id": 5}, 2, "cuda:0"),
+        ({"device_id": -1}, 2, "cuda:0"),
+        ({"device_id": True}, 2, "cuda:0"),
+        ({"device_id": "1"}, 2, "cuda:0"),
+        ({}, 0, "cpu"),
+    ],
+)
+def test_resolve_device(monkeypatch, settings, gpus, device):
+    pytest.importorskip("torch")
+    from app.backends import device as module
+
+    fake = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: gpus > 0, device_count=lambda: gpus),
+        backends=SimpleNamespace(),
+        device=str,
+    )
+    monkeypatch.setattr(module, "torch", fake)
+    assert module.resolve_device(settings) == device
+
+
+@pytest.mark.parametrize("name", ["config.json", "config.orange.json"])
+def test_shipped_configs(monkeypatch, name):
+    from app import catalog
+    from app.config import load_config
+
+    config = load_config(Path(__file__).parent.parent / name)
+    catalog._check_names(config)
+    assert config.aliases == {"whisper-1": "gigaam", "dummy": "gigaam"}
+    for engine in config.engines.values():
+        assert catalog._backend_class("e", engine.backend)

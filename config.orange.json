@@ -1,69 +1,61 @@
 {
     "version": "1.0.0",
-    "model_type": "gigaam",
-    "loaded_models": [
-        "gigaam",
-        "tinyasr"
-    ],
-    "models": {
+    "default_model": "gigaam",
+    "engines": {
         "gigaam": {
+            "backend": "gigaam",
+            "enabled": true,
             "variant": "v4_rnnt",
             "device_id": 0,
-            "head": "e2e"
-        },
-        "gigaam-raw": {
-            "alias_of": "gigaam",
-            "head": "raw"
+            "models": {
+                "gigaam": {
+                    "head": "e2e"
+                },
+                "gigaam-raw": {
+                    "head": "raw"
+                }
+            }
         },
         "gigaam-multilingual": {
+            "backend": "gigaam",
+            "enabled": false,
             "variant": "multilingual_v2_rnnt",
             "device_id": 1,
-            "head": "e2e",
-            "language": "ru"
+            "language": "ru",
+            "models": {
+                "gigaam-multilingual": {
+                    "head": "e2e"
+                },
+                "gigaam-multilingual-raw": {
+                    "head": "raw"
+                }
+            }
         },
         "tinyasr": {
+            "backend": "tinyasr",
+            "enabled": true,
             "lib_path": "/usr/local/lib/libtinyasr.so",
             "model_path": "/home/text-generation/models/tinyasr/en-ru-uk.tzf",
             "vad_path": "/home/text-generation/models/tinyasr/silero_vad.onnx",
             "lid_path": "/home/text-generation/models/tinyasr/tinylid.bin",
             "threads": 4,
-            "language": "auto"
+            "models": {
+                "tinyasr": {}
+            }
         }
     },
+    "aliases": {
+        "whisper-1": "gigaam",
+        "dummy": "gigaam"
+    },
     "service_port": 5042,
-    "return_timestamps": false,
+    "max_file_size_mb": 500,
+    "max_audio_hours": 12,
+    "max_queue": 64,
+    "transcription_timeout_s": 300,
+    "shutdown_timeout_s": 110,
     "enable_history": true,
     "max_history_days": 30,
-    "max_concurrent_inference": 1,
-    "shutdown_timeout_s": 30,
-    "transcription_timeout_s": 300,
-    "channel_timeout_s": 300,
-    "file_validation": {
-        "max_file_size_mb": 500,
-        "allowed_extensions": [
-            ".wav",
-            ".mp3",
-            ".ogg",
-            ".flac",
-            ".m4a",
-            ".mp4",
-            ".oga",
-            ".aac",
-            ".webm",
-            ".3gp",
-            ".opus"
-        ],
-        "allowed_mime_types": [
-            "audio/wav",
-            "audio/mpeg",
-            "audio/ogg",
-            "audio/flac",
-            "audio/mp4",
-            "audio/aac",
-            "audio/webm",
-            "audio/opus"
-        ]
-    },
     "log_level": "INFO",
     "log_file": "logs/whisper_api.log",
     "request_logging": {

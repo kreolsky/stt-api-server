@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from ..audio_decode import BYTES_PER_SAMPLE, BYTES_PER_SECOND, SAMPLE_RATE, PcmFile
+from ..audio import BYTES_PER_SAMPLE, BYTES_PER_SECOND, SAMPLE_RATE, PcmFile
 from ..config import ConfigError, check_keys, check_type
 from ..transcript import Transcript, Word, join_words, ms_to_seconds
 
@@ -114,8 +114,9 @@ class TinyASRBackend:
 
     def transcribe(self, pcm: PcmFile, language: str | None, words: bool, options: dict[str, Any]) -> Transcript:
         """Распознаёт файл порциями, не держа всё аудио в памяти."""
-        found = [_to_word(raw) for raw in self._recognize(pcm.path, language)]
-        return Transcript(join_words(found), None, found if words else None)
+        raw_words, used_language = self._recognize(pcm.path, language)
+        found = [_to_word(raw) for raw in raw_words]
+        return Transcript(join_words(found), None, found if words else None, used_language)
 
     def _resolve_language(self, language: str | None, audio: bytes) -> str:
         """Поддерживаемый язык запроса, иначе — определённый по аудио, без речи — _NO_SPEECH_LANGUAGE."""
@@ -149,8 +150,8 @@ class TinyASRBackend:
             words.extend(json.loads(piece))
         return words
 
-    def _recognize(self, path: Path, language: str | None) -> list[dict[str, Any]]:
-        """Слова библиотеки; время — от начала добавленной тишины."""
+    def _recognize(self, path: Path, language: str | None) -> tuple[list[dict[str, Any]], str]:
+        """Слова библиотеки (время — от начала добавленной тишины) и язык распознавания."""
         with path.open("rb") as audio:
             chunk = audio.read(_CHUNK_BYTES)
             # INVARIANT: язык определён до начала распознавания, неизвестный не подменяется языком по умолчанию.
@@ -174,7 +175,7 @@ class TinyASRBackend:
 
                 self._lib.tinyasr_file_finish(handle)
                 words.extend(self._drain(handle))
-                return words
+                return words, resolved
             finally:
                 self._lib.tinyasr_file_free(handle)
 

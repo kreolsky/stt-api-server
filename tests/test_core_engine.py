@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.audio_decode import PcmFile
+from app.audio import PcmFile
 from app.engine import Engine, EngineStoppedError, Job, QueueFullError
 from app.transcript import Transcript
 

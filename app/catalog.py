@@ -6,7 +6,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any
 
-from .audio_decode import PcmFile
+from .audio import PcmFile
 from .backends.base import Backend
 from .config import ConfigError, EngineConfig, ServiceConfig
 from .engine import Engine, Job
@@ -86,8 +86,11 @@ class Catalog:
         # Why: клиент должен узнать, что ошибся в имени.
         model = self.models.get(self._aliases.get(name, name))
         if model is None:
-            raise ModelNotFoundError(f"Model '{name}' not found. Available models: {', '.join(self.models)}")
+            raise self.not_found(name)
         return model
+
+    def not_found(self, name: str) -> ModelNotFoundError:
+        return ModelNotFoundError(f"Model '{name}' not found. Available models: {', '.join(self.models)}")
 
 
 def _check_names(config: ServiceConfig) -> None:

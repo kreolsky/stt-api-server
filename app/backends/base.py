@@ -2,7 +2,7 @@
 
 from typing import Any, Protocol
 
-from ..audio_decode import PcmFile
+from ..audio import PcmFile
 from ..transcript import Transcript
 
 

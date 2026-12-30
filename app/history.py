@@ -1,101 +1,58 @@
-"""
-Модуль history.py — сохранение истории транскрибации в JSON-файлы.
-"""
+"""История распознавания: JSON-файл на запрос, папка на день, удаление старых дней."""
 
-import os
 import json
-import shutil
-import datetime
-import random
-import string
-import threading
-from typing import Dict, Any, Optional
 import logging
+import shutil
+import threading
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
-from .core.config import AppConfig
+from .config import ServiceConfig
 
-logger = logging.getLogger('app.history')
+logger = logging.getLogger("app.history")
 
-_history_root = os.path.join(os.path.dirname(os.path.dirname(__file__)), "history")
-
-_cleanup_lock = threading.Lock()
-_cleanup_counter = 0
+_ROOT = Path(__file__).parent.parent / "history"
 _CLEANUP_INTERVAL = 100
 
+_cleanup_lock = threading.Lock()
+_saved = 0
 
-def save_history(result: Dict[str, Any], original_filename: str, config: AppConfig) -> Optional[str]:
-    """
-    Сохраняет результат транскрибации в файл истории.
 
-    Args:
-        result: Результат транскрибации.
-        original_filename: Исходное имя аудиофайла.
-        config: Типизированная конфигурация.
-
-    Returns:
-        Путь к сохранённому файлу или None.
-    """
+def save_history(result: dict[str, Any], filename: str, config: ServiceConfig) -> Path | None:
+    """Сохраняет ответ; None — история выключена или запись не удалась. Ошибка записи не ломает запрос."""
     if not config.enable_history:
         return None
-
+    now = datetime.now(UTC)
+    name = f"{int(now.timestamp() * 1000)}_{Path(filename).name}_{uuid.uuid4().hex[:4]}.json"
+    path = _ROOT / f"{now:%Y-%m-%d}" / name
     try:
-        os.makedirs(_history_root, exist_ok=True)
-
-        now = datetime.datetime.now(tz=datetime.timezone.utc)
-        date_str = now.strftime("%Y-%m-%d")
-        timestamp_ms = int(now.timestamp() * 1000)
-        random_tag = ''.join(random.choices(string.ascii_lowercase + string.digits, k=4))
-        base_filename = os.path.basename(original_filename)
-
-        date_dir = os.path.join(_history_root, date_str)
-        os.makedirs(date_dir, exist_ok=True)
-
-        history_path = os.path.join(date_dir, f"{timestamp_ms}_{base_filename}_{random_tag}.json")
-
-        with open(history_path, 'w', encoding='utf-8') as f:
-            json.dump(result, f, ensure_ascii=False, indent=2)
-
-        logger.info("Результат сохранён в историю: %s", history_path)
-
-        should_cleanup = False
-        with _cleanup_lock:
-            global _cleanup_counter
-            _cleanup_counter += 1
-            if _cleanup_counter >= _CLEANUP_INTERVAL:
-                _cleanup_counter = 0
-                should_cleanup = True
-
-        if should_cleanup:
-            _cleanup_old_history(config)
-
-        return history_path
-
-    except Exception as e:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        logger.info("Результат сохранён в историю: %s", path)
+        if _cleanup_is_due():
+            _remove_old_days(config.max_history_days)
+    # WHY: ValueError — нулевой байт или суррогат в имени файла от клиента.
+    except (OSError, ValueError) as e:
         logger.error("Ошибка при сохранении истории: %s", e)
         return None
+    return path
 
 
-def _cleanup_old_history(config: AppConfig) -> None:
-    """
-    Удаляет директории истории старше max_history_days дней.
+def _cleanup_is_due() -> bool:
+    global _saved
+    with _cleanup_lock:
+        _saved += 1
+        return _saved % _CLEANUP_INTERVAL == 0
 
-    Args:
-        config: Типизированная конфигурация.
-    """
-    max_days = config.max_history_days
+
+def _remove_old_days(max_days: int) -> None:
+    """Удаляет папки дней старше max_days; 0 — хранить бессрочно."""
     if max_days <= 0:
         return
-
-    cutoff = datetime.datetime.now(tz=datetime.timezone.utc) - datetime.timedelta(days=max_days)
-    cutoff_str = cutoff.strftime("%Y-%m-%d")
-
-    try:
-        for entry in os.listdir(_history_root):
-            entry_path = os.path.join(_history_root, entry)
-            if not os.path.isdir(entry_path):
-                continue
-            if len(entry) == 10 and entry < cutoff_str:
-                shutil.rmtree(entry_path, ignore_errors=True)
-                logger.info("Удалена старая директория истории: %s", entry)
-    except Exception as e:
-        logger.warning("Ошибка при очистке старой истории: %s", e)
+    cutoff = f"{datetime.now(UTC) - timedelta(days=max_days):%Y-%m-%d}"
+    for entry in _ROOT.iterdir():
+        if entry.is_dir() and len(entry.name) == len(cutoff) and entry.name < cutoff:
+            shutil.rmtree(entry, ignore_errors=True)
+            logger.info("Удалена старая директория истории: %s", entry.name)

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import catalog as catalog_module
-from app.audio_decode import PcmFile
+from app.audio import PcmFile
 from app.catalog import Catalog, ModelNotFoundError
 from app.config import ConfigError, load_config
 from app.transcript import Transcript

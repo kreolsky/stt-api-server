@@ -3,6 +3,8 @@ services:
     build: .
     image: whisper-api:latest
     restart: unless-stopped
+    # Больше shutdown_timeout_s: начатые распознавания успевают закончиться.
+    stop_grace_period: 120s
     # Prod-конфиг вынесен в отдельный version-контролируемый файл; generic
     # config.json остаётся эталоном/дефолтом для dev. Команда переопределяет
     # CMD из Dockerfile.

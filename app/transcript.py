@@ -33,11 +33,13 @@ class Transcript:
 
     segments — собственные сегменты бэкенда, None — бэкенд их не делает (короткая запись GigaAM, TinyASR).
     words — None, если слова не запрашивали.
+    language — код языка, с которым распознавал бэкенд; None — бэкенд его не сообщает.
     """
 
     text: str
     segments: list[Segment] | None
     words: list[Word] | None
+    language: str | None = None
 
 
 def ms_to_seconds(milliseconds: int) -> float:
