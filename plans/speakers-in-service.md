@@ -214,3 +214,11 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   each other. Not proven: `app/speakers/pyannote.py` has not run yet, that needs the image of step 5.
 - 2026-12-30 · **Step 4 done.** 130 passed, 6 skipped on the Mac; models are stubs there. The checks of the form for speaker models are in the new
   `app/api/speakers.py`. The engine's log line now names the engine too, because a speaker request writes two of them.
+- 2026-12-30 · **Step 5 done.** Image `stt-api-server:speakers` (`f4f2c06a53b8`, 8.84 GB; prod's is 8.31), built in 37.5 min at about 1 MB/s; `pip check`: no broken
+  requirements. It runs on the stand with the `speakers` section on (`device_id` 0; `~/stt-speakers/.env` names the image). First run of the real
+  diarizer: `rec1_60s.mp3`, `diarized_json`, ports 5053 and 5043: same 7 segments, speakers, times and text; 0.92 and 1.35 s. 0.01 s: 200, empty text.
+  RSS: parent 1973016 kB, child 1676820 kB. **Next: step 6**, `/review` first (`git diff 2a66509..HEAD`), then Validation 1-7.
+  - After that build, at the user's request, the `Dockerfile` was changed so that a rebuild does not download everything: torch with CUDA is a layer of its own
+    (`requirements-torch.txt`), the other packages use a pip cache mount. A cache mount alone is not enough: BuildKit on orange drops cache mounts over
+    1.287 GB after 48 h unused. Not proven: only `docker build --check` passed. The first build with it still downloads everything, and needs disk space:
+    `/` on orange had 25 GB free, and below 18.63 GB BuildKit starts to drop its cache. `f4f2c06a53b8` comes from the previous `Dockerfile`.
