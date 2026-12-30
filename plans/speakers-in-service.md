@@ -232,7 +232,7 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   they are installed. 132 passed, 6 skipped on the Mac. `app/` on the stand is at `99a6f78`; its `Dockerfile` is **not**, on purpose: the first build was still running.
 - 2026-12-30 · **Step 6, Validation, in progress.** Scripts and answers: `orange:~/stt-speakers/val`, run with `~/.miniconda/envs/whisper-api/bin/python`.
   - **1, first half: passed**, `cmp.py`: `same 17/17`. The repeat during a diarization is not done.
-  - **2: threshold missed by 6 of 12 files, the user has to decide.** Text / speaker, speakers new/pilot. m4a: 0.9987/0.9983 11/11, 0.9933/0.9983 3/3, 1.0000/1.0000 12/12.
+  - **2: threshold missed by 6 of 12 files; the user accepted the differences on 2026-12-30, float32 stays.** Text / speaker, speakers new/pilot. m4a: 0.9987/0.9983 11/11, 0.9933/0.9983 3/3, 1.0000/1.0000 12/12.
     mp3: **0.9839**/0.9957 11/12, **0.9288**/0.9974 2/2, 0.9942/0.9975 11/11. opus: 0.9975/0.9992 10/10, **0.9870**/1.0000 2/2, 0.9992/1.0000 9/9.
     3gp (AMR 12.2k): **0.9506/0.9883** 5/5, **0.9566**/0.9961 2/2, **0.9615/0.9469** 8/7. Cause: float32 PCM against the pilot's 16-bit. The same 16-bit WAV of each of the
     six files gives equal text on both services (1.0000; for the 3gp ones speakers too, 1.0000), and the text of the new service on the original files equals prod's `gigaam`
