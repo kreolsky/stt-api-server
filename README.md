@@ -252,6 +252,75 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F return_timestamps=true
 ```
 
+## Speakers and emotion
+
+A model with speakers, such as `gigaam-speakers`, also tells who is speaking. Ask for
+`response_format=diarized_json` to get one segment per speaker turn:
+
+```bash
+curl -X POST http://localhost:5042/v1/audio/transcriptions \
+  -F file=@call.mp3 \
+  -F model=gigaam-speakers \
+  -F response_format=diarized_json \
+  -F "include[]=emotion"
+```
+
+- `num_speakers`, `min_speakers`, `max_speakers` (1 to 50) are optional limits on the number of speakers.
+- `include[]=emotion` (or `include=emotion`) adds the emotion of each turn. Without it the answer has no
+  `emotion` fields.
+
+One segment of the answer:
+
+```json
+{
+  "type": "transcript.text.segment",
+  "id": "seg_3",
+  "speaker": "B",
+  "start": 12.4,
+  "end": 15.1,
+  "text": "...",
+  "emotion": {"angry": 0.91, "sad": 0.0, "neutral": 0.08, "positive": 0.01}
+}
+```
+
+The four numbers are probabilities that add up to 1, apart from rounding. The service does not pick a winner:
+choose the threshold yourself. A turn shorter than 1 second has no `emotion` field, because the model is
+confidently wrong there. A turn longer than 10 seconds is rated in parts and gets their mean, so a short outburst
+in a long monologue is smoothed out.
+
+### How far to trust the emotion
+
+Treat it as a hint, not as a fact about the speaker:
+
+- On 198 clips of acted Russian speech the most probable emotion was right in 53% of cases. Accuracy on real
+  calls has not been measured.
+- A high number is not a guarantee: above 0.9 the emotion was right in only 60% of cases.
+- Sadness is mostly missed: 7 of 32 sad clips were recognized.
+- A neutral rating does not mean calm speech: other emotions are often rated neutral.
+- If a turn is given to the wrong speaker, its emotion is too.
+
+### When the request is refused
+
+`include[]=emotion` gives a 400 error with `param` = `include` if:
+
+- the model has no speakers;
+- `response_format` is not `diarized_json`;
+- emotion is not configured on the server, or its model failed to load (then `/health` lists `emotion` in
+  `failed_engines`).
+
+Other values of `include` are ignored.
+
+### Turning emotion on
+
+Add this section to `config.json`. It needs an enabled `speakers` section; without `emotion` nothing extra is loaded.
+
+```json
+"emotion": { "enabled": true, "device_id": 1 }
+```
+
+The GigaAM `emo` weights (484 MB) are downloaded to `~/.cache/gigaam` on the first start if they are not there. When history
+is on, it keeps the emotions of the requests that asked for them, for the same `max_history_days`.
+
 ## Response format
 
 ### Without timestamps

@@ -174,4 +174,7 @@ Not proven by this: accuracy on real calls. For that the user would mark 20-30 t
   - **5:** the refusals as in decision 1; with `emo.ckpt` renamed: `failed_engines` is `["emotion"]`, `include` gives 400 "not available", speakers answer 200.
   - **6:** `openai` 3.76.1: `TranscriptionDiarized`, `segments[0].emotion` is readable.
   - Not proven: accuracy on real calls; several emotion requests at once with the real model; memory over a day.
-- The stand is stopped again. **Next: step 4** (README and concept), then step 5 on the user's word.
+- The stand is stopped again.
+- 2026-12-30 · **Step 4 done:** README has a section "Speakers and emotion" (parameter, answer, limits, refusals, config); the concept has the measured accuracy and its line in `INDEX.md` is updated.
+  The rest of README still describes the old service: that is phase 6 of `plans/service-layer-v2.md`. The sentence "Весов `emo` в кэше на orange нет" is left as is, it is still true: correct it
+  after step 5, together with "в прод они ещё не включены", "В конфиге прода это пока не включено", "в проде пока не включены" (plan item 5) and the line in `INDEX.md`. **Next: step 5**, on the user's word and not before 2026-12-31 20:00 UTC.
