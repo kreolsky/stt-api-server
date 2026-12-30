@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from starlette.datastructures import FormData
 
 from ..catalog import Catalog
 from ..config import ServiceConfig
@@ -17,6 +18,7 @@ from ..tasks import Result, TaskStore
 from ..transcript import Transcript
 from .errors import TaskNotFoundError
 from .formats import Granularity, OutputOptions, ResponseFormat, render
+from .speakers import read_speaker_counts, refuse_diarized
 
 _INDEX = Path(__file__).parent.parent / "static" / "index.html"
 
@@ -26,15 +28,17 @@ _MODEL_OWNERS = {"gigaam": "ai-sage", "tinyasr": "TelegramMessenger"}
 
 @dataclass(frozen=True)
 class TranscriptionForm:
-    """Проверенные поля формы запроса."""
+    """Проверенные поля формы запроса; raw — все поля, для параметров, которые проверяет только модель с говорящими."""
 
     file: UploadFile
     model: str | None
     language: str | None
     output: OutputOptions
+    raw: FormData
 
 
 async def _read_form(
+    request: Request,
     file: Annotated[UploadFile, File()],
     model: Annotated[str | None, Form()] = None,
     language: Annotated[str | None, Form()] = None,
@@ -45,7 +49,8 @@ async def _read_form(
     temperature: Annotated[float | None, Form(allow_inf_nan=False)] = None,
 ) -> TranscriptionForm:
     output = OutputOptions(response_format, return_timestamps, frozenset(granularities or ()))
-    return TranscriptionForm(file, model, language, output)
+    # WHY: параметры говорящих не объявлены здесь: FastAPI отклонил бы неверные и для обычной модели.
+    return TranscriptionForm(file, model, language, output, await request.form())
 
 
 FormFields = Annotated[TranscriptionForm, Depends(_read_form)]
@@ -57,7 +62,12 @@ def create_router(config: ServiceConfig, catalog: Catalog, pipeline: Pipeline, t
 
     async def submit(form: TranscriptionForm) -> Submission:
         model = catalog.resolve(form.model)
-        submission = await pipeline.submit(form.file.file, model, form.language, form.output.needs_words)
+        counts: dict[str, int] = {}
+        if model.diarization is None:
+            refuse_diarized(form.output)
+        else:
+            counts = read_speaker_counts(form.raw, form.output)
+        submission = await pipeline.submit(form.file.file, model, form.language, form.output.needs_words, counts)
         # WHY: иначе загруженный файл занимал бы диск, пока запрос ждёт в очереди.
         await form.file.close()
         return submission
@@ -71,6 +81,10 @@ def create_router(config: ServiceConfig, catalog: Catalog, pipeline: Pipeline, t
         }
         body = render(transcript, form.output, info)
         record = {"text": transcript.text, **info, **(body if isinstance(body, dict) else {})}
+        if transcript.utterances is not None:
+            # INVARIANT: в истории модели с говорящими всегда есть сегменты с метками, при любом формате ответа.
+            # Why: в json и text говорящие есть только внутри текста, разобрать его потом нельзя.
+            record = render(transcript, OutputOptions("diarized_json"), info)
         await asyncio.to_thread(save_history, record, form.file.filename or "audio", config)
         return body
 

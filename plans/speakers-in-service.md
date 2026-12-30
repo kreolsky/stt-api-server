@@ -212,3 +212,5 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   (wav, mp3, opus, 3gp, webm, m4a; 4 s to 12.6 min; three models). A 0.01 s file: 500 on 5042, 200 with `"text":""` on 5043.
 - 2026-12-30 · **Step 3 done.** 106 passed, 6 skipped on the Mac. `Utterance` lives in `app/transcript.py`, not in `assembly.py`: otherwise the two modules import
   each other. Not proven: `app/speakers/pyannote.py` has not run yet, that needs the image of step 5.
+- 2026-12-30 · **Step 4 done.** 130 passed, 6 skipped on the Mac; models are stubs there. The checks of the form for speaker models are in the new
+  `app/api/speakers.py`. The engine's log line now names the engine too, because a speaker request writes two of them.

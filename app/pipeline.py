@@ -6,13 +6,15 @@ import shutil
 import tempfile
 import time
 import uuid
+from collections.abc import Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from .audio import Decoder
+from .audio import AudioError, Decoder
 from .catalog import Catalog, Model
+from .speakers.assembly import build_utterances
 from .transcript import Transcript
 
 logger = logging.getLogger("app.pipeline")
@@ -44,9 +46,13 @@ class Pipeline:
         self._stop_deadline: float | None = None
         self._work_dir = Path(tempfile.mkdtemp(prefix="stt-"))
 
-    async def submit(self, file: BinaryIO, model: Model, language: str | None, words: bool) -> Submission:
+    async def submit(
+        self, file: BinaryIO, model: Model, language: str | None, words: bool, counts: dict[str, int]
+    ) -> Submission:
         """
-        Декодирует файл и ставит его в очередь модели.
+        Декодирует файл и ставит его в очередь модели, а для модели с говорящими — и в очередь диаризации.
+
+        counts — ограничения на число говорящих, см. Worker.diarize; обычной модели не нужны.
 
         Raises:
             AudioError, QueueFullError, EngineStoppedError: см. Decoder и Engine.
@@ -54,6 +60,8 @@ class Pipeline:
         request_id = uuid.uuid4().hex[:12]
         started_at = time.monotonic()
         folder = Path(tempfile.mkdtemp(prefix=f"{request_id}-", dir=self._work_dir))
+        diarization = model.diarization
+        jobs: list[Future[Any]] = []
         try:
             source = folder / "input"
             await asyncio.to_thread(_copy, file, source)
@@ -61,24 +69,30 @@ class Pipeline:
             pcm = await asyncio.wrap_future(self._decoder.submit(source, folder / "pcm"))
             source.unlink()
             decode_seconds = time.monotonic() - decode_started_at
-            jobs = (model.submit(pcm, language, words, request_id, decode_seconds),)
+            if diarization is not None and pcm.duration > diarization.max_audio_hours * 3600:
+                raise AudioError(f"Audio is longer than {diarization.max_audio_hours:g} hours")
+            jobs.append(model.submit(pcm, language, words or diarization is not None, request_id, decode_seconds))
+            if diarization is not None:
+                jobs.append(diarization.submit(pcm, counts, model.name, request_id, decode_seconds))
         except BaseException:
-            _remove(folder)
+            _cancel(jobs)
             raise
-        # INVARIANT: файлы принятого запроса удаляет завершение последнего задания, а не уход клиента или таймаут.
-        # Why: начатое задание не остановить, оно ещё читает PCM.
-        _remove_after(jobs, folder)
-        return Submission(request_id, model, pcm.duration, started_at, jobs)
+        finally:
+            # INVARIANT: папку удаляет завершение последнего принятого задания, а не уход клиента, таймаут или отказ.
+            # Why: начатое задание не остановить, оно ещё читает PCM.
+            _remove_after(jobs, folder)
+        return Submission(request_id, model, pcm.duration, started_at, tuple(jobs))
 
     async def result(self, submission: Submission) -> Transcript:
         """Ждёт все задания запроса; сбой одного или отмена ожидания отменяет остальные."""
         try:
-            [transcript] = await asyncio.gather(*map(asyncio.wrap_future, submission.jobs))
+            transcript, *turns = await asyncio.gather(*map(asyncio.wrap_future, submission.jobs))
         except BaseException:
-            for job in submission.jobs:
-                job.cancel()
+            _cancel(submission.jobs)
             raise
-        return transcript
+        if submission.model.diarization is None:
+            return transcript
+        return replace(transcript, utterances=build_utterances(transcript.words, *turns))
 
     async def wait(self, submission: Submission) -> Transcript:
         """То же, что result, но не дольше таймаута: по нему ждущие в очереди задания отменяются."""
@@ -116,8 +130,15 @@ def _copy(file: BinaryIO, target: Path) -> None:
         shutil.copyfileobj(file, output, 1024 * 1024)
 
 
-def _remove_after(jobs: tuple[Future[Any], ...], folder: Path) -> None:
-    """Удаляет папку, когда завершено или отменено последнее из заданий."""
+def _cancel(jobs: Sequence[Future[Any]]) -> None:
+    for job in jobs:
+        job.cancel()
+
+
+def _remove_after(jobs: Sequence[Future[Any]], folder: Path) -> None:
+    """Удаляет папку, когда завершено или отменено последнее из заданий; без заданий — сразу."""
+    if not jobs:
+        _remove(folder)
 
     def check(_: Future[Any]) -> None:
         if all(job.done() for job in jobs):

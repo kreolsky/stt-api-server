@@ -23,6 +23,14 @@ class TaskNotFoundError(LookupError):
     """Нет задачи с таким идентификатором: не было, устарела или сервис перезапускался."""
 
 
+class ParameterError(ValueError):
+    """Параметр запроса не подходит выбранной модели."""
+
+    def __init__(self, param: str, reason: str) -> None:
+        super().__init__(f"{param}: {reason}")
+        self.param = param
+
+
 # Исключение → (HTTP-статус, param, code). Текст исключения уходит клиенту.
 _KNOWN: dict[type[Exception], tuple[int, str | None, str]] = {
     AudioError: (400, "file", "invalid_audio"),
@@ -40,6 +48,8 @@ def describe(error: Exception) -> tuple[int, dict[str, Any]]:
         first = error.errors()[0]
         param = str(first["loc"][-1])
         return 400, _body(400, f"{param}: {first['msg']}", param, "invalid_parameter")
+    if isinstance(error, ParameterError):
+        return 400, _body(400, str(error), error.param, "invalid_parameter")
     if isinstance(error, HTTPException):
         return error.status_code, _body(error.status_code, str(error.detail), None, None)
     if type(error) in _KNOWN:
@@ -71,7 +81,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     Вызывать до добавления других middleware: ответ о сбое должен пройти через них.
     """
-    for error in (*_KNOWN, RequestValidationError, HTTPException):
+    for error in (*_KNOWN, ParameterError, RequestValidationError, HTTPException):
         app.add_exception_handler(error, _respond)
     app.add_middleware(_UnexpectedErrorMiddleware)
 

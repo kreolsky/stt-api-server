@@ -114,12 +114,13 @@ class Engine:
             result = job.work()
         except Exception as e:
             error = e
-            logger.exception("Запрос %s: ошибка распознавания моделью '%s'", job.request_id, job.model)
+            logger.exception("Запрос %s: ошибка движка '%s', модель '%s'", job.request_id, self.name, job.model)
         finished_at = time.monotonic()
         self._started_at = None
         logger.info(
-            "Запрос %s: модель %s, аудио %.1f с, декодирование %.2f с, очередь %.2f с, распознавание %.2f с%s",
+            "Запрос %s: движок %s, модель %s, аудио %.1f с, декодирование %.2f с, очередь %.2f с, выполнение %.2f с%s",
             job.request_id,
+            self.name,
             job.model,
             job.duration,
             job.decode_seconds,

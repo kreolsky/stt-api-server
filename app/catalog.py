@@ -3,15 +3,20 @@
 import importlib
 import logging
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from .audio import PcmFile
 from .backends.base import Backend
-from .config import ConfigError, EngineConfig, ServiceConfig
+from .config import ConfigError, EngineConfig, ServiceConfig, SpeakersConfig
 from .engine import Engine, Job
+from .speakers.assembly import Turn
+from .speakers.worker import Worker, load_pyannote
 from .transcript import Transcript
+
+SPEAKERS_ENGINE = "speakers"
 
 logger = logging.getLogger("app.catalog")
 
@@ -21,14 +26,34 @@ class ModelNotFoundError(LookupError):
 
 
 @dataclass(frozen=True)
+class Diarization:
+    """Движок диаризации; один на все модели с говорящими."""
+
+    engine: Engine
+    worker: Worker
+    max_audio_hours: float
+
+    def submit(
+        self, pcm: PcmFile, counts: dict[str, int], model: str, request_id: str, decode_seconds: float
+    ) -> Future[list[Turn]]:
+        work = partial(self.worker.diarize, pcm, counts)
+        return self.engine.submit(Job(request_id, model, work, pcm.duration, decode_seconds))
+
+
+@dataclass(frozen=True)
 class Model:
-    """Публичное имя: движок, его бэкенд и то, что передаётся бэкенду с каждым запросом."""
+    """
+    Публичное имя: движок, его бэкенд и то, что передаётся бэкенду с каждым запросом.
+
+    diarization есть только у модели с говорящими: это другая модель, к словам которой добавлены отрезки речи.
+    """
 
     name: str
     engine: Engine
     backend: Backend
     options: dict[str, Any]
     language: str | None
+    diarization: Diarization | None = None
 
     def submit(
         self, pcm: PcmFile, language: str | None, words: bool, request_id: str, decode_seconds: float
@@ -71,6 +96,8 @@ class Catalog:
                 logger.exception("Движок '%s' не загрузился и пропущен", name)
                 self.failed[name] = str(e)
 
+        worker = self._load_speakers(config.speakers)
+
         # WHY: потоки запускаются после проверки всех движков — при ошибке останавливать нечего.
         self.engines = {name: Engine(name, config.max_queue) for name in backends}
         self.models = {
@@ -78,7 +105,26 @@ class Catalog:
             for name, engine in self.engines.items()
             for model, options in config.engines[name].models.items()
         }
+        if worker is not None:
+            engine = self.engines[SPEAKERS_ENGINE] = Engine(SPEAKERS_ENGINE, config.max_queue)
+            diarization = Diarization(engine, worker, config.speakers.max_audio_hours)
+            self.models |= {
+                name: replace(self.models[base], name=name, diarization=diarization)
+                for name, base in config.speakers.models.items()
+                if base in self.models
+            }
         logger.info("Доступные модели: %s", ", ".join(self.models))
+
+    def _load_speakers(self, speakers: SpeakersConfig | None) -> Worker | None:
+        """Запускает процесс диаризации. Сбой отключает только модели с говорящими."""
+        if speakers is None or not speakers.enabled:
+            return None
+        try:
+            return Worker(partial(load_pyannote, Path(speakers.weights_path), speakers.device_id))
+        except Exception as e:
+            logger.exception("Диаризация не загрузилась, модели с говорящими недоступны")
+            self.failed[SPEAKERS_ENGINE] = str(e)
+            return None
 
     def resolve(self, requested: str | None) -> Model:
         """Модель по имени из запроса; без имени — модель по умолчанию; иначе ModelNotFoundError."""
@@ -102,15 +148,30 @@ def _check_names(config: ServiceConfig) -> None:
             if model in owners:
                 raise ConfigError(f"Модель '{model}' объявлена в движках '{owners[model]}' и '{engine_name}'")
             owners[model] = engine_name
+    targets = owners.keys() | _check_speakers(config, owners)
     for alias, target in config.aliases.items():
-        if alias in owners:
+        if alias in targets:
             raise ConfigError(f"Псевдоним '{alias}' совпадает с именем модели")
-        if target not in owners:
+        if target not in targets:
             raise ConfigError(f"Псевдоним '{alias}' указывает на неизвестную модель '{target}'")
     if config.default_model not in owners:
         raise ConfigError(f"Модели по умолчанию '{config.default_model}' нет ни в одном движке")
     if not config.engines[owners[config.default_model]].enabled:
         raise ConfigError(f"Движок модели по умолчанию '{config.default_model}' выключен")
+
+
+def _check_speakers(config: ServiceConfig, owners: dict[str, str]) -> set[str]:
+    """Имена моделей с говорящими; каждое новое и ведёт на обычную модель."""
+    if config.speakers is None:
+        return set()
+    if SPEAKERS_ENGINE in config.engines:
+        raise ConfigError(f"Имя движка '{SPEAKERS_ENGINE}' занято диаризацией")
+    for name, base in config.speakers.models.items():
+        if name in owners:
+            raise ConfigError(f"Модель с говорящими '{name}' совпадает с именем модели")
+        if base not in owners:
+            raise ConfigError(f"Модель с говорящими '{name}' указывает на неизвестную модель '{base}'")
+    return set(config.speakers.models)
 
 
 def _backend_class(engine_name: str, backend: str) -> type[Backend]:

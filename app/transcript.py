@@ -43,6 +43,7 @@ class Transcript:
 
     segments — собственные сегменты бэкенда, None — бэкенд их не делает (короткая запись GigaAM, TinyASR).
     words — None, если слова не запрашивали.
+    utterances — реплики с говорящими; None — запрос к обычной модели.
     language — код языка, с которым распознавал бэкенд; None — бэкенд его не сообщает.
     """
 
@@ -50,6 +51,7 @@ class Transcript:
     segments: list[Segment] | None
     words: list[Word] | None
     language: str | None = None
+    utterances: list[Utterance] | None = None
 
 
 def ms_to_seconds(milliseconds: int) -> float:

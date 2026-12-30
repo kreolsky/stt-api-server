@@ -27,10 +27,22 @@ class EngineConfig:
 
 
 @dataclass(frozen=True)
+class SpeakersConfig:
+    """Разделение по говорящим. models: имя модели с говорящими → модель, которая распознаёт слова."""
+
+    enabled: bool
+    weights_path: str
+    device_id: int
+    max_audio_hours: float
+    models: dict[str, str]
+
+
+@dataclass(frozen=True)
 class ServiceConfig:
     default_model: str
     engines: dict[str, EngineConfig]
     aliases: dict[str, str] = field(default_factory=dict)
+    speakers: SpeakersConfig | None = None
     version: str = "1.0.0"
     service_port: int = 5042
     max_file_size_mb: int = 500
@@ -82,6 +94,8 @@ def load_config(path: str | Path) -> ServiceConfig:
     values["engines"] = {name: _parse_engine(name, section) for name, section in raw["engines"].items()}
     for alias, target in raw.get("aliases", {}).items():
         check_type(target, str, f"aliases.{alias}")
+    if "speakers" in raw:
+        values["speakers"] = _parse_speakers(raw["speakers"])
     if "request_logging" in raw:
         _check_section(raw["request_logging"], RequestLoggingConfig, "request_logging")
         values["request_logging"] = RequestLoggingConfig(**raw["request_logging"])
@@ -129,3 +143,14 @@ def _parse_engine(name: str, raw: Any) -> EngineConfig:
     for model, options in values["models"].items():
         check_type(options, dict, f"{where}.models.{model}")
     return EngineConfig(**values, settings={key: value for key, value in raw.items() if key not in common})
+
+
+def _parse_speakers(raw: Any) -> SpeakersConfig:
+    _check_section(raw, SpeakersConfig, "speakers")
+    if raw["max_audio_hours"] <= 0:
+        raise ConfigError("speakers.max_audio_hours: значение должно быть больше нуля")
+    if not raw["models"]:
+        raise ConfigError("speakers.models: нет ни одной модели")
+    for name, base in raw["models"].items():
+        check_type(base, str, f"speakers.models.{name}")
+    return SpeakersConfig(**raw)

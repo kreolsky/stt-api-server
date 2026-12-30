@@ -1,13 +1,14 @@
-"""Форматы ответа: json, text, verbose_json, srt, vtt."""
+"""Форматы ответа: json, text, verbose_json, srt, vtt, а для моделей с говорящими — json, text, diarized_json."""
 
 import html
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from ..transcript import Segment, Transcript, Word, group_words
+from ..speakers.assembly import speaker_letter
+from ..transcript import Segment, Transcript, Utterance, Word, group_words
 
-ResponseFormat = Literal["json", "text", "verbose_json", "srt", "vtt"]
+ResponseFormat = Literal["json", "text", "verbose_json", "srt", "vtt", "diarized_json"]
 Granularity = Literal["word", "segment"]
 
 
@@ -32,7 +33,7 @@ def render(transcript: Transcript, options: OutputOptions, info: dict[str, Any])
 
 
 def _json(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> dict[str, Any]:
-    body = {"text": transcript.text, **info}
+    body = {"text": _plain_text(transcript), **info}
     if not options.return_timestamps:
         return body
     # WHY: сегменты бэкенда, а если их нет — слова: так отвечал старый API, и video-tools на это рассчитывает.
@@ -73,7 +74,42 @@ def _merge_joined(words: list[Word]) -> list[Word]:
 
 
 def _text(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> str:
-    return transcript.text + "\n"
+    return _plain_text(transcript) + "\n"
+
+
+def _plain_text(transcript: Transcript) -> str:
+    """Текст, а у модели с говорящими — реплики вида «[MM:SS–MM:SS] Говорящий N: …» через пустую строку."""
+    if transcript.utterances is None:
+        return transcript.text
+    return "\n\n".join(
+        f"[{_short_clock(u.start)}–{_short_clock(u.end)}] Говорящий {u.speaker + 1}: {u.text}"
+        for u in transcript.utterances
+    )
+
+
+def _diarized_json(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> dict[str, Any]:
+    """Поля TranscriptionDiarized из openai-python и поля json-ответа (info)."""
+    utterances = transcript.utterances or []
+    seconds = round(info["duration_seconds"], 3)
+    return {
+        "task": "transcribe",
+        "duration": seconds,
+        "text": " ".join(u.text for u in utterances),
+        "segments": [_diarized_segment(i, u) for i, u in enumerate(utterances)],
+        "usage": {"type": "duration", "seconds": seconds},
+        **info,
+    }
+
+
+def _diarized_segment(index: int, utterance: Utterance) -> dict[str, Any]:
+    return {
+        "type": "transcript.text.segment",
+        "id": f"seg_{index}",
+        "speaker": speaker_letter(utterance.speaker),
+        "start": utterance.start,
+        "end": utterance.end,
+        "text": utterance.text,
+    }
 
 
 def _srt(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> str:
@@ -101,6 +137,12 @@ def _clock(seconds: float, separator: str) -> str:
     return f"{hours:02}:{m:02}:{s:02}{separator}{ms:03}"
 
 
+def _short_clock(seconds: float) -> str:
+    minutes, second = divmod(int(seconds), 60)
+    hours, minute = divmod(minutes, 60)
+    return f"{hours}:{minute:02}:{second:02}" if hours else f"{minute:02}:{second:02}"
+
+
 def _ms(seconds: float) -> int:
     # WHY: round, а не int — см. ms_to_seconds.
     return round(seconds * 1000)
@@ -112,4 +154,5 @@ _RENDERERS: dict[ResponseFormat, Callable[[Transcript, OutputOptions, dict[str, 
     "verbose_json": _verbose_json,
     "srt": _srt,
     "vtt": _vtt,
+    "diarized_json": _diarized_json,
 }
