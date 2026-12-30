@@ -38,11 +38,20 @@ class SpeakersConfig:
 
 
 @dataclass(frozen=True)
+class EmotionConfig:
+    """Эмоции реплик; нужны включённые speakers."""
+
+    enabled: bool
+    device_id: int
+
+
+@dataclass(frozen=True)
 class ServiceConfig:
     default_model: str
     engines: dict[str, EngineConfig]
     aliases: dict[str, str] = field(default_factory=dict)
     speakers: SpeakersConfig | None = None
+    emotion: EmotionConfig | None = None
     version: str = "1.0.0"
     service_port: int = 5042
     max_file_size_mb: int = 500
@@ -96,6 +105,9 @@ def load_config(path: str | Path) -> ServiceConfig:
         check_type(target, str, f"aliases.{alias}")
     if "speakers" in raw:
         values["speakers"] = _parse_speakers(raw["speakers"])
+    if "emotion" in raw:
+        _check_section(raw["emotion"], EmotionConfig, "emotion")
+        values["emotion"] = EmotionConfig(**raw["emotion"])
     if "request_logging" in raw:
         _check_section(raw["request_logging"], RequestLoggingConfig, "request_logging")
         values["request_logging"] = RequestLoggingConfig(**raw["request_logging"])

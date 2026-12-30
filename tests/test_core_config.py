@@ -206,6 +206,33 @@ def test_bad_speakers_section_is_refused(tmp_path, fake_backends, changes):
         Catalog(_load(tmp_path, {**RAW, **changes}))
 
 
+EMOTION = {"enabled": True, "device_id": 1}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"emotion": None},
+        {"emotion": {"enabled": False}},
+        {"emotion": {**EMOTION, "device_id": "1"}},
+        {"emotion": {**EMOTION, "typo": 1}},
+        {"emotion": EMOTION},
+        {"emotion": EMOTION, "speakers": SPEAKERS},
+        {
+            "emotion": {**EMOTION, "enabled": False},
+            "engines": {**RAW["engines"], "emotion": RAW["engines"]["multi"] | {"models": {"z": {}}}},
+        },
+    ],
+)
+def test_bad_emotion_section_is_refused(tmp_path, fake_backends, changes):
+    with pytest.raises(ConfigError):
+        Catalog(_load(tmp_path, {**RAW, **changes}))
+
+
+def test_disabled_emotion_needs_no_speakers(tmp_path, fake_backends):
+    assert Catalog(_load(tmp_path, {**RAW, "emotion": {**EMOTION, "enabled": False}})).failed == {}
+
+
 def test_alias_may_point_to_a_speaker_model(tmp_path, fake_backends):
     Catalog(_load(tmp_path, {**RAW, "speakers": SPEAKERS, "aliases": {"alias": "gigaam-speakers"}}))
 

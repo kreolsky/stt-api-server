@@ -102,7 +102,7 @@ def _diarized_json(transcript: Transcript, options: OutputOptions, info: dict[st
 
 
 def _diarized_segment(index: int, utterance: Utterance) -> dict[str, Any]:
-    return {
+    segment = {
         "type": "transcript.text.segment",
         "id": f"seg_{index}",
         "speaker": speaker_letter(utterance.speaker),
@@ -110,6 +110,7 @@ def _diarized_segment(index: int, utterance: Utterance) -> dict[str, Any]:
         "end": utterance.end,
         "text": utterance.text,
     }
+    return segment if utterance.emotion is None else {**segment, "emotion": utterance.emotion}
 
 
 def _srt(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> str:

@@ -162,4 +162,16 @@ Not proven by this: accuracy on real calls. For that the user would mark 20-30 t
     100 turns in 3.5 s. Not proven: work inside the service, next to recognition and diarization.
   - The suite on the Mac: 143 passed, 6 skipped, 2 failed (`test_verbose_json`, `test_bad_parameters[fields1-400-temperature]`). The same two fail on `48afc1d` without this change;
     probably because the Mac has FastAPI 0.111.0 and `requirements.txt` pins 0.170.5 (not checked with the pinned version).
-- **Next: step 2,** approved by the user. The stand is still stopped; step 3 needs it: `docker start stt-speakers-new-1`.
+- 2026-12-30 · **Step 2 done:** `EmotionConfig`, `EmotionRating` in `app/catalog.py`, the third job in `app/pipeline.py`, `read_emotion` in `app/api/speakers.py`,
+  `tests/test_emotion_api.py` (12 tests) and 8 config tests. The suite on the Mac: 163 passed, 6 skipped, the same 2 failed. Not proven: anything with the real model, all of Validation.
+- 2026-12-30 · **Step 3 done:** the `/review` finding is fixed, the stand has its own weights (`~/stt-speakers/gigaam-cache`, old files kept as `compose.yml.before-emotion` and
+  `val/config.before-emotion.json`), Validation 1-6 passed in about 30 requests. Scripts and answers: `orange:~/stt-speakers/val/emotion`.
+  - **1:** `rec1`-`rec3` in m4a, `rec1` in mp3, opus, 3gp: segments equal the answer without `include`; rated / short turns 61/8, 36/7, 58/12, 59/9, 61/8, 60/15; no turn breaks the 1 s rule, the sum is off by at most 0.001.
+  - **2:** ten turns of `rec1` against `get_probs`: largest difference 0.0042.
+  - **3:** without and with `include`: 3.65 / 6.54 s, 4.54 / 7.41 s, 3.69 / 6.68 s. `gigaam` on 8 s of audio: 0.16 s idle, 0.15-0.23 s during the rating, 1.17 s once behind the recognition of the long file (one queue, as before).
+  - **4:** `long3h.m4a`, sync: 200 in 155.5 s, 805 segments, 645 rated, the rest equal to the answer saved before this feature. GPU 0: 17134 -> 17136 MiB, GPU 1: 19508 -> 20862 MiB (whole cards, shared with others);
+    the main process, which holds the emotion model, takes 1040 MiB on GPU 1. Host memory of the main process: 3216 -> 3245 MB.
+  - **5:** the refusals as in decision 1; with `emo.ckpt` renamed: `failed_engines` is `["emotion"]`, `include` gives 400 "not available", speakers answer 200.
+  - **6:** `openai` 3.76.1: `TranscriptionDiarized`, `segments[0].emotion` is readable.
+  - Not proven: accuracy on real calls; several emotion requests at once with the real model; memory over a day.
+- The stand is stopped again. **Next: step 4** (README and concept), then step 5 on the user's word.

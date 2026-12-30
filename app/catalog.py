@@ -10,13 +10,15 @@ from typing import Any
 
 from .audio import PcmFile
 from .backends.base import Backend
-from .config import ConfigError, EngineConfig, ServiceConfig, SpeakersConfig
+from .config import ConfigError, EmotionConfig, EngineConfig, ServiceConfig, SpeakersConfig
 from .engine import Engine, Job
-from .speakers.assembly import Turn
+from .speakers.assembly import Turn, build_utterances
+from .speakers.emotion import EmotionRater
 from .speakers.worker import Worker, load_pyannote
-from .transcript import Transcript
+from .transcript import Transcript, Utterance
 
 SPEAKERS_ENGINE = "speakers"
+EMOTION_ENGINE = "emotion"
 
 logger = logging.getLogger("app.catalog")
 
@@ -41,11 +43,38 @@ class Diarization:
 
 
 @dataclass(frozen=True)
+class EmotionRating:
+    """Движок эмоций; один на все модели с говорящими."""
+
+    engine: Engine
+    rater: EmotionRater
+
+    def submit(
+        self,
+        pcm: PcmFile,
+        recognition: Future[Transcript],
+        diarization: Future[list[Turn]],
+        model: str,
+        request_id: str,
+        decode_seconds: float,
+    ) -> Future[list[Utterance]]:
+        """Ставит оценку в очередь; recognition и diarization — задания того же запроса, уже принятые движками."""
+        work = partial(self._rate, pcm, recognition, diarization)
+        return self.engine.submit(Job(request_id, model, work, pcm.duration, decode_seconds))
+
+    def _rate(self, pcm: PcmFile, recognition: Future[Transcript], diarization: Future[list[Turn]]) -> list[Utterance]:
+        # WHY: ждём прямо в потоке движка: так файл, отмена, очередь и остановка работают как у остальных заданий.
+        # Ожидание конечно: другие движки этот не ждут, а отменённое или отклонённое задание сразу бросит исключение.
+        return self.rater.rate(pcm, build_utterances(recognition.result().words, diarization.result()))
+
+
+@dataclass(frozen=True)
 class Model:
     """
     Публичное имя: движок, его бэкенд и то, что передаётся бэкенду с каждым запросом.
 
     diarization есть только у модели с говорящими: это другая модель, к словам которой добавлены отрезки речи.
+    emotion — только у неё же, если эмоции включены и загрузились.
     """
 
     name: str
@@ -54,6 +83,7 @@ class Model:
     options: dict[str, Any]
     language: str | None
     diarization: Diarization | None = None
+    emotion: EmotionRating | None = None
 
     def submit(
         self, pcm: PcmFile, language: str | None, words: bool, request_id: str, decode_seconds: float
@@ -97,6 +127,7 @@ class Catalog:
                 self.failed[name] = str(e)
 
         worker = self._load_speakers(config.speakers)
+        rater = self._load_emotion(config.emotion) if worker is not None else None
 
         # WHY: потоки запускаются после проверки всех движков — при ошибке останавливать нечего.
         self.engines = {name: Engine(name, config.max_queue) for name in backends}
@@ -106,17 +137,24 @@ class Catalog:
             for model, options in config.engines[name].models.items()
         }
         if worker is not None:
-            for name, base in config.speakers.models.items():
-                if base not in self.models:
-                    logger.warning("Модель '%s' недоступна: не загрузилась модель '%s'", name, base)
-            engine = self.engines[SPEAKERS_ENGINE] = Engine(SPEAKERS_ENGINE, config.max_queue)
-            diarization = Diarization(engine, worker, config.speakers.max_audio_hours)
-            self.models |= {
-                name: replace(self.models[base], name=name, diarization=diarization)
-                for name, base in config.speakers.models.items()
-                if base in self.models
-            }
+            self._add_speaker_models(config.speakers, worker, rater, config.max_queue)
         logger.info("Доступные модели: %s", ", ".join(self.models))
+
+    def _add_speaker_models(
+        self, speakers: SpeakersConfig, worker: Worker, rater: EmotionRater | None, max_queue: int
+    ) -> None:
+        """Запускает движки диаризации и эмоций, добавляет модели с говорящими."""
+        engine = self.engines[SPEAKERS_ENGINE] = Engine(SPEAKERS_ENGINE, max_queue)
+        diarization = Diarization(engine, worker, speakers.max_audio_hours)
+        emotion = None
+        if rater is not None:
+            engine = self.engines[EMOTION_ENGINE] = Engine(EMOTION_ENGINE, max_queue)
+            emotion = EmotionRating(engine, rater)
+        for name, base in speakers.models.items():
+            if base in self.models:
+                self.models[name] = replace(self.models[base], name=name, diarization=diarization, emotion=emotion)
+            else:
+                logger.warning("Модель '%s' недоступна: не загрузилась модель '%s'", name, base)
 
     def _load_speakers(self, speakers: SpeakersConfig | None) -> Worker | None:
         """Запускает процесс диаризации. Сбой отключает только модели с говорящими."""
@@ -127,6 +165,17 @@ class Catalog:
         except Exception as e:
             logger.exception("Диаризация не загрузилась, модели с говорящими недоступны")
             self.failed[SPEAKERS_ENGINE] = str(e)
+            return None
+
+    def _load_emotion(self, emotion: EmotionConfig | None) -> EmotionRater | None:
+        """Загружает модель эмоций. Сбой отключает только эмоции."""
+        if emotion is None or not emotion.enabled:
+            return None
+        try:
+            return EmotionRater(emotion.device_id)
+        except Exception as e:
+            logger.exception("Модель эмоций не загрузилась, эмоции недоступны")
+            self.failed[EMOTION_ENGINE] = str(e)
             return None
 
     def resolve(self, requested: str | None) -> Model:
@@ -152,6 +201,7 @@ def _check_names(config: ServiceConfig) -> None:
                 raise ConfigError(f"Модель '{model}' объявлена в движках '{owners[model]}' и '{engine_name}'")
             owners[model] = engine_name
     targets = owners.keys() | _check_speakers(config, owners)
+    _check_emotion(config)
     for alias, target in config.aliases.items():
         if alias in targets:
             raise ConfigError(f"Псевдоним '{alias}' совпадает с именем модели")
@@ -177,6 +227,16 @@ def _check_speakers(config: ServiceConfig, owners: dict[str, str]) -> set[str]:
         if config.speakers.enabled and not config.engines[owners[base]].enabled:
             raise ConfigError(f"Модель с говорящими '{name}': движок модели '{base}' выключен")
     return set(config.speakers.models)
+
+
+def _check_emotion(config: ServiceConfig) -> None:
+    """Имя движка свободно, а включённые эмоции опираются на включённых говорящих."""
+    if config.emotion is None:
+        return
+    if EMOTION_ENGINE in config.engines:
+        raise ConfigError(f"Имя движка '{EMOTION_ENGINE}' занято эмоциями")
+    if config.emotion.enabled and (config.speakers is None or not config.speakers.enabled):
+        raise ConfigError("emotion: нужна включённая секция speakers")
 
 
 def _backend_class(engine_name: str, backend: str) -> type[Backend]:

@@ -47,12 +47,19 @@ class Pipeline:
         self._work_dir = Path(tempfile.mkdtemp(prefix="stt-"))
 
     async def submit(
-        self, file: BinaryIO, model: Model, language: str | None, words: bool, counts: dict[str, int]
+        self,
+        file: BinaryIO,
+        model: Model,
+        language: str | None,
+        words: bool,
+        counts: dict[str, int],
+        emotion: bool = False,
     ) -> Submission:
         """
         Декодирует файл и ставит его в очередь модели, а для модели с говорящими — и в очередь диаризации.
 
         counts — ограничения на число говорящих, см. Worker.diarize; обычной модели не нужны.
+        emotion — оценить эмоции реплик; только для модели, у которой есть emotion.
 
         Raises:
             AudioError, QueueFullError, EngineStoppedError: см. Decoder и Engine.
@@ -74,6 +81,8 @@ class Pipeline:
             jobs.append(model.submit(pcm, language, words or diarization is not None, request_id, decode_seconds))
             if diarization is not None:
                 jobs.append(diarization.submit(pcm, counts, model.name, request_id, decode_seconds))
+            if emotion:
+                jobs.append(model.emotion.submit(pcm, *jobs, model.name, request_id, decode_seconds))
         except BaseException:
             _cancel(jobs)
             raise
@@ -86,13 +95,16 @@ class Pipeline:
     async def result(self, submission: Submission) -> Transcript:
         """Ждёт все задания запроса; сбой одного или отмена ожидания отменяет остальные."""
         try:
-            transcript, *turns = await asyncio.gather(*map(asyncio.wrap_future, submission.jobs))
+            transcript, *speakers = await asyncio.gather(*map(asyncio.wrap_future, submission.jobs))
         except BaseException:
             _cancel(submission.jobs)
             raise
         if submission.model.diarization is None:
             return transcript
-        return replace(transcript, utterances=build_utterances(transcript.words, *turns))
+        turns, *rated = speakers
+        # Задание эмоций возвращает готовые реплики, см. EmotionRating.
+        utterances = rated[0] if rated else build_utterances(transcript.words, turns)
+        return replace(transcript, utterances=utterances)
 
     async def wait(self, submission: Submission) -> Transcript:
         """То же, что result, но не дольше таймаута: по нему ждущие в очереди задания отменяются."""

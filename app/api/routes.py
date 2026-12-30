@@ -18,7 +18,7 @@ from ..tasks import Result, TaskStore
 from ..transcript import Transcript
 from .errors import TaskNotFoundError
 from .formats import Granularity, OutputOptions, ResponseFormat, render
-from .speakers import read_speaker_counts, refuse_diarized
+from .speakers import read_emotion, read_speaker_counts, refuse_diarized
 
 _INDEX = Path(__file__).parent.parent / "static" / "index.html"
 
@@ -28,7 +28,7 @@ _MODEL_OWNERS = {"gigaam": "ai-sage", "tinyasr": "TelegramMessenger"}
 
 @dataclass(frozen=True)
 class TranscriptionForm:
-    """Проверенные поля формы запроса; raw — все поля, для параметров, которые проверяет только модель с говорящими."""
+    """Проверенные поля формы запроса; raw — все поля, для параметров из speakers.py."""
 
     file: UploadFile
     model: str | None
@@ -62,12 +62,15 @@ def create_router(config: ServiceConfig, catalog: Catalog, pipeline: Pipeline, t
 
     async def submit(form: TranscriptionForm) -> Submission:
         model = catalog.resolve(form.model)
+        emotion = read_emotion(form.raw, form.output, model)
         counts: dict[str, int] = {}
         if model.diarization is None:
             refuse_diarized(form.output)
         else:
             counts = read_speaker_counts(form.raw, form.output)
-        submission = await pipeline.submit(form.file.file, model, form.language, form.output.needs_words, counts)
+        submission = await pipeline.submit(
+            form.file.file, model, form.language, form.output.needs_words, counts, emotion
+        )
         # WHY: иначе загруженный файл занимал бы диск, пока запрос ждёт в очереди.
         await form.file.close()
         return submission

@@ -2,6 +2,7 @@
 
 from starlette.datastructures import FormData, UploadFile
 
+from ..catalog import Model
 from .errors import ParameterError
 from .formats import OutputOptions
 
@@ -10,8 +11,26 @@ _COUNTS = ("num_speakers", "min_speakers", "max_speakers")
 _MAX_SPEAKERS = 50
 
 
+def read_emotion(fields: FormData, output: OutputOptions, model: Model) -> bool:
+    """
+    Запрошены ли эмоции; проверка для любой модели. Другие значения include не замечаются: их может прислать OpenAI SDK.
+
+    Raises:
+        ParameterError: Эмоции запрошены, но этот запрос их не получит.
+    """
+    if "emotion" not in fields.getlist("include[]") + fields.getlist("include"):
+        return False
+    if model.diarization is None:
+        raise ParameterError("include", "emotion needs a model with speakers")
+    if output.response_format != "diarized_json":
+        raise ParameterError("include", "emotion needs response_format diarized_json")
+    if model.emotion is None:
+        raise ParameterError("include", "emotion is not available on this server")
+    return True
+
+
 def refuse_diarized(output: OutputOptions) -> None:
-    """Проверка для обычной модели: остальные параметры говорящих она не замечает, даже неверные."""
+    """Проверка для обычной модели: остальные параметры говорящих, кроме include, она не замечает, даже неверные."""
     if output.response_format == "diarized_json":
         raise ParameterError("response_format", "diarized_json needs a model with speakers")
 
