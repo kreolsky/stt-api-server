@@ -34,8 +34,8 @@ CONFIG_WRITE = re.compile(rf">\s*{CONFIG}|\bsed\s+[^;&|\n]*-i[^;&|\n]*{CONFIG}|\
 SCP_TO_ORANGE = re.compile(r"\bscp\s+([^;&|\n]*?)\s\S*(?:orange|10\.10\.1\.20):\S*\s*(?:$|[;&|\n])")
 
 SCOPED_RULES = (
-    (re.compile(r"\bapp/audio/"), "audio.md"),
-    (re.compile(r"\bapp/core/"), "transcribers.md"),
+    (re.compile(r"\bapp/audio(?:/|_decode\.py)"), "audio.md"),
+    (re.compile(r"\bapp/(?:core/|backends/|(?:config|catalog|engine|transcript)\.py)"), "transcribers.md"),
     (re.compile(r"\bapp/(routes|infrastructure/validation)\.py"), "api.md"),
 )
 SHELL_WRITE = re.compile(r"\bsed\s+[^;&|\n]*-i|\btee\s|>\s*\S*app/|write_text\(|open\([^)\n]*,\s*['\"][wa]")
@@ -224,6 +224,8 @@ def self_test() -> int:
     checks += [(f"must allow: {c}", refusal(c) is None) for c in allowed]
     checks += [
         ("rules: edit", scoped_rules({"file_path": "/r/app/core/x.py"}) == ["transcribers.md"]),
+        ("rules: new core", scoped_rules({"file_path": "/r/app/engine.py"}) == ["transcribers.md"]),
+        ("rules: new audio", scoped_rules({"file_path": "/r/app/audio_decode.py"}) == ["audio.md"]),
         ("rules: bash write", scoped_rules({"command": "sed -i '' s/a/b/ app/routes.py"}) == ["api.md"]),
         ("rules: bash read", scoped_rules({"command": "cat app/core/x.py"}) == []),
         ("rules: unrelated", scoped_rules({"file_path": "/r/server.py"}) == []),

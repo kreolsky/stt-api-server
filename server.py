@@ -1,5 +1,5 @@
 import argparse
-from app import WhisperServiceAPI
+from app.service import WhisperServiceAPI
 
 def main():
     """

@@ -1,11 +1,11 @@
 # Service layer v2: new Python shell, existing GigaAM and TinyASR adapters
 
-**Date:** 2026-12-30 · **Status:** phase 1 done, **start at Phase 2** · **Size:** L, branch `feat/service-layer` from `dev`
+**Date:** 2026-12-30 · **Status:** phases 1-2 done, **start at Phase 3** · **Size:** L, branch `feat/service-layer` from `dev`
 
 ## Start here (new session)
 
 - Everything needed is in this file. Read it, `.claude/rules/workflow.md` and `.claude/rules-scoped/*`, then begin
-  Phase 2 (see Progress at the end).
+  Phase 3 (see Progress at the end).
 - Baseline is commit `ac5a30f`, which is what prod runs. This plan was untracked when written.
 - `docs/features/speaker-diarization-concept.md` belongs to another session. Do not edit or commit it.
 - Phase 0 waits for the user's recordings. It does not block phases 1-3, but phase 4 cannot be accepted and phase 5
@@ -35,11 +35,12 @@ Made by the user:
 - `srt` and `vtt` are needed: the user has a small subtitle service.
 - Two rules are pinned in the code as `INVARIANT:` + `Why:`, in Russian, on the lines that enforce them:
   1. An unknown model is an error; substitutes come only from the alias list (`catalog.py`, name resolution).
-     Why: a silent substitute hides the client's mistake and passes one model's text off as another's.
+     Why: the client must learn that the name is wrong.
   2. Both heads, `e2e` and `raw`, are available for both GigaAM models (`backends/gigaam.py`, choosing the head).
      Why: clients use both the formatted and the raw text.
 
-  The reasons are my wording, not the user's; confirm them when the lines are written.
+  The user confirmed both, and a third one in `catalog.py`: if the default model fails to load, the service does not
+  start. Why: the failure must be visible at once.
 
 Part of the approved design, not discussed separately:
 
@@ -217,6 +218,7 @@ class Backend(Protocol):
   URLs.
 - `ffmpeg` failing on the input, or producing no samples, gives 400 with the last line of its stderr. A full disk
   or a missing binary gives 500; the binary is also checked at startup.
+- `ffmpeg` is killed after 10 minutes and the client gets 400, so a hung decode does not hold one of the 4 places.
 - Limits: upload size (500 MB, checked while reading) and decoded duration (`max_audio_hours`, 12, about 2.8 GB on disk).
 - Decoding runs before the queue, at most 4 at a time, so a slow decode does not hold the GPU.
 - Temp files live in one directory per request, which the job deletes when it is truly finished, not when the client
@@ -346,4 +348,22 @@ Decode tests use real `ffmpeg` and generated files.
   commit), and the multilingual model.
 - The current prod image has its own tag, `whisper-api:pre-service-v2` (`cfd12085f377`).
 - Scratch copy for tests on orange: `~/stt-v2-phase1`, outside the prod checkout.
-- Next: Phase 2, branch `feat/service-layer` from `dev`.
+- 2026-12-30 · **Phase 2 done**, committed to the branch, not pushed. Worktree
+  `../stt-api-server-service-layer`, branch `feat/service-layer` from `aa37a21`. 63 new tests (`tests/test_core_*.py`) pass on the Mac and, with the 59 old ones, on orange.
+  Old and new adapters gave identical text and `return_timestamps` entries in 260 of 260 requests on real models: 13 files
+  (9 synthetic, 4 from the podlodka model folder), all five names, with and without timestamps, language unset and `ru`.
+  Two runs of the old code did not differ. A full disk gives `OSError`, not a client error. The old service still starts
+  from this branch and transcribes.
+- Choices made in phase 2 that phase 3 relies on:
+  - Word and segment times are seconds rounded to whole ms; `return_timestamps` must use `round(s * 1000)`, never `int`.
+  - `Transcript.segments` is `None` when the backend has no segments of its own: `return_timestamps` then lists words.
+  - `Engine.submit` returns a `concurrent.futures.Future`: use `asyncio.wrap_future`; delete the request directory in
+    `add_done_callback`, and by hand if `submit` raises. Status codes: `AudioError` 400, `ModelNotFoundError` 404,
+    `QueueFullError` and `EngineStoppedError` 503.
+  - `config.py` has no global `return_timestamps`, `channel_timeout_s`, `max_concurrent_inference` or
+    `longform_threshold_s`; `file_validation` became `max_file_size_mb`. `enabled` is required for every engine.
+  - `group_words` also splits at pauses of 1.0 s; the plan gave no number.
+- Not proven for phase 2: real recordings (phase 0), files near 25 s, records over 2.5 min, memory on 3-hour files.
+- Test copy on orange: `~/stt-v2-phase2` (`bench/compare.py`, `run.sh`). The conda env there has an older `gigaam`, so
+  only the container checks real inference.
+- Next: Phase 3.
