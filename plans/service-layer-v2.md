@@ -1,6 +1,6 @@
 # Service layer v2: new Python shell, existing GigaAM and TinyASR adapters
 
-**Date:** 2026-12-30 · **Status:** phases 0-4 done, next: deploy the router fix, then phase 5, both on the user's word · **Size:** L, branch `feat/service-layer` from `dev`
+**Date:** 2026-12-30 · **Status:** phases 0-4 done, router fix deployed, next: merge `dev`, then phase 5 on the user's word · **Size:** L, branch `feat/service-layer` from `dev`
 
 ## Start here (new session)
 
@@ -451,3 +451,14 @@ Decode tests use real `ffmpeg` and generated files.
   - Both router instances run `c2a9091`. Deploying `dev` also ships `8dee789` (non-streaming chat completions for anthropic-type
     models).
   - Before phase 5: merge `dev` into this branch, it is 6 commits behind. The only conflict is `plans/BACKLOG.md`, keep both sides.
+- 2026-12-30 · **Router fix deployed to both instances**, `v1.4.0-2-gc538d02` (router commit `c538d02`, local, not pushed). It also
+  shipped `8dee789`.
+  - Main, 6 requests: `stt/gigaam` with `json`, `srt`, `text` and `return_timestamps` returns JSON, as before; `stt/gigaam/speakers`
+    with `text` returns plain text; chat gives 200. Ext, 2 requests through main (`json`, `srt`): JSON.
+  - 15 minutes later: every POST on both gave 200 (278 and 5), no restarts. The only errors are the model-list polls of `embedding`
+    and `deepseek-anthropic`, which failed before the deploy too.
+  - Rollback: `src/` from `c2a9091`, ext first, then main. The router works with the old and the new STT service.
+  - Not proven: the new service with a real model through the deployed routers (first check of phase 5); the anthropic chat
+    from `8dee789`.
+  - **Next:** merge `dev` into this branch (conflict only in `plans/BACKLOG.md`, keep both sides), run the tests, then propose
+    phase 5 and wait for the user.
