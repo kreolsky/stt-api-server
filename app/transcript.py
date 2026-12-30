@@ -27,6 +27,16 @@ class Segment:
 
 
 @dataclass(frozen=True)
+class Utterance:
+    """Реплика; speaker — номер по порядку появления в тексте, с нуля."""
+
+    speaker: int
+    start: float
+    end: float
+    text: str
+
+
+@dataclass(frozen=True)
 class Transcript:
     """
     Результат распознавания. Время — в секундах, округлено до целых миллисекунд (см. ms_to_seconds).

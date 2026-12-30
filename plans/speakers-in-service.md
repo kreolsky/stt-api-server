@@ -210,3 +210,5 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
 - 2026-12-30 · **Step 2 done, step 1 proven.** Stand: container `stt-speakers-new-1`, `orange:/home/serge/stt-speakers/` (`compose.yml`, `src`, `cfg`,
   `cmp.py`), port 5043, GPU 1; code goes there by `rsync` of `app/ server.py client.png` into `src/`, then `docker restart`. `cmp.py` against prod: `same 17/17`
   (wav, mp3, opus, 3gp, webm, m4a; 4 s to 12.6 min; three models). A 0.01 s file: 500 on 5042, 200 with `"text":""` on 5043.
+- 2026-12-30 · **Step 3 done.** 106 passed, 6 skipped on the Mac. `Utterance` lives in `app/transcript.py`, not in `assembly.py`: otherwise the two modules import
+  each other. Not proven: `app/speakers/pyannote.py` has not run yet, that needs the image of step 5.
