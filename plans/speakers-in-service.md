@@ -257,3 +257,20 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   `Dockerfile` of the branch into `src/`, runs the second build into `build-test-2.log` and restores `src/constraints.txt` (copy: `val/constraints.orig`). The end is a line `CHAIN: ...` in
   `val/chain.log`. At 19:01 UTC the first build was downloading the CUDA packages of torch. **Left in step 6:** read the result, then propose how to build the prod image with `stt`.
   The image tested in Validation, `f4f2c06a53b8`, comes from the older `Dockerfile`; an image from the new one has not run yet.
+- 2026-12-30 · **Step 7 approved by the user, with conditions:** not before 2026-12-31 14:40 UTC, and only if the one-day check of v2 (`plans/BACKLOG.md`) is clean; if it shows a leak or errors, stop and ask.
+  The image for prod is the validated `f4f2c06a53b8`, not one from the new `Dockerfile`: the code is mounted, so a new image is needed only when the packages change. After the switch, besides `failed_engines`,
+  send a real recording to `gigaam-speakers` and to `gigaam`. Steps 8 and 9 still need the user's word.
+- 2026-12-30 · **Cache of the `stt` builder proven, step 6 finished.** First build: 18:30-19:33 UTC. Second, with the `Dockerfile` of the branch and a changed `constraints.txt`: 3 min 35 s with one failed attempt, the successful
+  attempt 68 s. In `build-test-2.log`: `RUN pip install --no-cache-dir -r requirements-torch.txt` → `CACHED`; no `Downloading` line at all, 209 `Using cached`. The test line is gone from `src/constraints.txt`.
+  - The failed attempt: `Failed to connect to github.com port 443 after 134949 ms`, the clone of GigaAM. pip clones it again whenever `requirements*.txt` or `constraints.txt` change; the cache does not help, so keep the retries.
+  - The new image against `f4f2c06a53b8` (`val/freeze`, built on top of the cache, not loaded into Docker): `pip freeze --all` equal, 134 of 134 lines; `pip check` clean; the same ffmpeg release; `libtinyasr.so` finds its libraries.
+    Not proven: the service has not run in the new image, neither GPU nor recognition.
+- **Building a prod image with `stt` (proposal, for the next change of packages; step 7 does not need it):**
+  1. In a clean checkout of the commit: `docker buildx build --builder stt --progress=plain --load -t stt-api-server:<date> .`, repeated on failure as `build.sh` does. A new tag each time, never `whisper-api:latest` directly: the build must not replace a tested image.
+  2. Before `--load`, look at `df -h /`: the image adds about 5.9 GB there, more while it is being loaded. On 2026-12-30 24 GB were free, so about 18.5 GiB would remain, under the 18.63 GiB where Docker's own BuildKit starts to drop its cache.
+     The user wants the layers kept: ask first.
+  3. On the stand (`STT_IMAGE` in `.env`): `pip check`, `pip freeze` against the running image, empty `failed_engines`, `cmp.py` against prod (17/17), one speaker recording against the saved answer, the 0.01 s file, `docker stop` with exit code 0.
+     If the packages differ in torch, pyannote or gigaam: the whole Validation.
+  4. Tag the old image for rollback, the new one as `whisper-api:latest`, `docker compose up -d --no-build`.
+  - The builder reads `~/stt-speakers/buildkitd.toml`: do not delete that folder with the stand. `docker compose --build` without `--builder stt` uses the ordinary builder, where the torch layer is not cached.
+- **Next: step 7** on the conditions recorded above.
