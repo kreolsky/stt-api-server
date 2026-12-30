@@ -274,3 +274,9 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   4. Tag the old image for rollback, the new one as `whisper-api:latest`, `docker compose up -d --no-build`.
   - The builder reads `~/stt-speakers/buildkitd.toml`: do not delete that folder with the stand. `docker compose --build` without `--builder stt` uses the ordinary builder, where the torch layer is not cached.
 - **Next: step 7** on the conditions recorded above.
+- 2026-12-30 · **Step 7 done**, 19:41 UTC; the user lifted the wait for the one-day check of v2. Last reading of v2: 2133276 kB after 5 hours (1994756 at the start); the only errors were two 500 on our own 0.01 s test files.
+  Its log: `~/stt-speakers/val/v2log/prod-v2.log`. `dev` = `ffaf084`, image `f4f2c06a53b8`, rollback tag `whisper-api:pre-speakers` (`eea1b5002b00`). Healthy after 17 s, `failed_engines` empty.
+  On prod: `rec1.m4a`, `diarized_json`: 200 in 4.4 s, 69 segments, 11 speakers, equal to the stand; `gigaam` and `tinyasr` on m4a, mp3, opus, 3gp, wav: 10 of 10 texts equal to the stand; 0.01 s: 200; `srt` with speakers: 400.
+- 2026-12-30 · **Step 8 done**, 19:47 UTC, on the user's word: `stt/gigaam/speakers` → `transcriber`. Backup: `config/.backups/models.yaml.20261230-194737-speakers-service`. Both Lore keys: 200 in about 0.4 s on 60 s of audio, seen in the
+  prod log; the pilot got nothing. Not checked: a recording sent from Lore itself.
+- **Next: step 9** after a few days, on the user's word. The one-day memory check is in `plans/BACKLOG.md`. The stand `stt-speakers-new-1` still runs and holds GPU memory.
