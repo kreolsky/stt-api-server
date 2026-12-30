@@ -227,3 +227,20 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
   speaker, 11 speakers in both, 4 words differ; repeated runs of each service are identical.
   - Builder with its cache on `/home` (approved by the user): container `stt-buildkitd` (privileged, storage `/home/serge/buildkit`, limit 100 GB), scripts
     `builder.sh`, `build-test.sh` in `~/stt-speakers`; use it as `docker buildx build --builder stt`. No Docker image or layer was deleted, the user wants them kept.
+- 2026-12-30 · **Step 6, review done:** no must-fix findings. Two fixes in `99a6f78`, approved by the user: a speaker model over a disabled engine stops the start
+  (over a failed one: a warning); the second pip step in the `Dockerfile` no longer includes torch, because pip downloads direct-URL wheels again (531 MB) even when
+  they are installed. 132 passed, 6 skipped on the Mac. `app/` on the stand is at `99a6f78`; its `Dockerfile` is **not**, on purpose: the first build was still running.
+- 2026-12-30 · **Step 6, Validation, in progress.** Scripts and answers: `orange:~/stt-speakers/val`, run with `~/.miniconda/envs/whisper-api/bin/python`.
+  - **1, first half: passed**, `cmp.py`: `same 17/17`. The repeat during a diarization is not done.
+  - **2: threshold missed by 6 of 12 files, the user has to decide.** Text / speaker, speakers new/pilot. m4a: 0.9987/0.9983 11/11, 0.9933/0.9983 3/3, 1.0000/1.0000 12/12.
+    mp3: **0.9839**/0.9957 11/12, **0.9288**/0.9974 2/2, 0.9942/0.9975 11/11. opus: 0.9975/0.9992 10/10, **0.9870**/1.0000 2/2, 0.9992/1.0000 9/9.
+    3gp (AMR 12.2k): **0.9506/0.9883** 5/5, **0.9566**/0.9961 2/2, **0.9615/0.9469** 8/7. Cause: float32 PCM against the pilot's 16-bit. The same 16-bit WAV of each of the
+    six files gives equal text on both services (1.0000; for the 3gp ones speakers too, 1.0000), and the text of the new service on the original files equals prod's `gigaam`
+    (1.0000). So this branch did not cause it; decision 7 ("one or two words") underestimates it for lossy files. Which of the two texts is better is not known.
+  - **3, partly:** a 9.4-12.6 min m4a took 3.7-4.5 s, the pilot 6.2-8.7 s (a build was downloading meanwhile). `/health` during a request is not measured.
+  - GPU memory after these runs: stand 1590 MiB on GPU 0 and 1708 MiB on GPU 1, prod 1786 MiB on GPU 0. Not a peak and not on long recordings.
+  - **Left:** 1 during a diarization, `/health` in 3, 4 (with the peak on GPU 0), 5, 6, 7.
+- 2026-12-30 · **Test build with the `stt` builder:** the first one (`~/stt-speakers/build-test.log`) was still downloading the CUDA base image at 18:52 UTC; nobody has started the
+  second one. After `=== BUILD OK`: `mv build-test.log build-test-1.log`, copy the `Dockerfile` of the branch to `src/`, append `# проверка кэша` to `src/constraints.txt`,
+  run `./build-test.sh > build-test-2.log 2>&1`, then remove that line. Expected: the torch layer is CACHED, no `Downloading` of torch, the other packages come from the pip
+  cache. Then propose to the user how to build the prod image with `stt`.
