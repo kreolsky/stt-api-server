@@ -66,3 +66,7 @@ curl -s -X POST http://10.10.1.20:5042/v1/audio/transcriptions \
 
 Cover the formats the change could plausibly affect (wav / mp3 / opus / 3gp) — the audio
 pipeline has a history of per-format breakage.
+
+**Load, soak and memory runs: 30-40 requests, never 100 or more.** This holds for the validation section of a plan too.
+Why: on 2026-12-30 a 320-request memory run was stopped by the user; growth had already settled, and the service has
+about 5 users. A slow leak goes to `plans/BACKLOG.md` as a deferred check with a baseline, not into a longer run.
