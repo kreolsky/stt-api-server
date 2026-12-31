@@ -1,6 +1,8 @@
 # Subtitles with speakers
 
-**Date:** 2026-12-31 · **Status:** not started · **Size:** M, straight to `dev`
+**Date:** 2026-12-31 · **Status:** in prod since 2026-12-31 06:50 UTC (`7eab6ff`); on the
+43-minute recording ordinary `srt` is unchanged byte for byte, `srt` and `vtt` with speakers give 657 cues, none longer than 6 s, with the
+speakers and texts of `diarized_json`; emotion with `srt` gives 400. Left: the user looks at the marks in a player · **Size:** M, straight to `dev`
 
 ## Intent
 

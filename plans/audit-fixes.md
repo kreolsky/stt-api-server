@@ -174,5 +174,4 @@ Memory check of `plans/BACKLOG.md`: last reading of the old container 3053248 kB
 3241876 kB parent, 1723156 kB child at 07:23 UTC after 10 requests, container started 07:22:19 UTC; return no earlier than
 2027-01-01 07:25 UTC.
 
-Next: the user decides whether the emotion difference stays or `269bc67` is reverted; move the new baseline into the backlog line, which has
-uncommitted edits of another session. Nothing is broken.
+The user keeps the batches (2026-12-31). The new baseline is in the backlog line. The plan is finished, nothing is left.
