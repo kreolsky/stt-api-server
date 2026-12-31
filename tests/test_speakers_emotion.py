@@ -1,5 +1,7 @@
 """Оценка реплик: нарезка, среднее, чтение PCM. Модель — заглушка, работают без torch."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -53,23 +55,44 @@ def test_turn_past_the_end_of_the_file():
 def test_model_gets_the_samples_of_the_turn(ramp):
     seen = []
 
-    def probabilities(samples):
-        seen.append((samples[0], samples[-1], samples.dtype, samples.flags.writeable))
-        return {"angry": 1.0}
+    def probabilities(parts):
+        seen.extend((part[0], part[-1], part.dtype, part.flags.writeable) for part in parts)
+        return [{"angry": 1.0}] * len(parts)
 
     rate_utterances(ramp, [Utterance(0, 2.0, 3.5, "а"), Utterance(1, 11.0, 12.4, "б")], probabilities)
-    assert seen == [(32_000, 55_999, np.float32, True), (176_000, 191_999, np.float32, True)]
+    # По длине: вторая реплика короче, её конец обрезан концом файла.
+    assert seen == [(176_000, 191_999, np.float32, True), (32_000, 55_999, np.float32, True)]
+
+
+def test_batches_are_sorted_and_answers_return_to_their_turns(ramp):
+    """Ответ заглушки — номер первого сэмпла, по нему видно, чей он."""
+    lengths = [3.0, 1.0, 0.5, 2.5, 11.0, 1.2, 4.0, 1.1, 2.0, 1.5]
+    turns = [Utterance(i, i / 10, i / 10 + length, "а") for i, length in enumerate(lengths)]
+    batches = []
+
+    def probabilities(parts):
+        batches.append([len(part) for part in parts])
+        return [{"first": float(part[0])} for part in parts]
+
+    rated = rate_utterances(ramp, turns, probabilities)
+    assert [len(batch) for batch in batches] == [8, 2]
+    assert sum(batches, []) == sorted(sum(batches, []))
+    # Реплика 4 (с 0,4 с, 11 с) — две части по 5,5 с; реплика 2 короче секунды.
+    expected = [i * 1600.0 for i in range(len(lengths))]
+    expected[4] = (6_400 + 94_400) / 2
+    assert [u.emotion and u.emotion["first"] for u in rated] == [None if i == 2 else e for i, e in enumerate(expected)]
+    assert [replace(u, emotion=None) for u in rated] == turns
 
 
 def test_mean_of_parts_is_rounded(ramp):
-    answers = iter([{"angry": 0.9, "sad": 0.1}, {"angry": 0.2, "sad": 0.8001}])
-    [rated] = rate_utterances(ramp, [Utterance(1, 0.0, 11.0, "а")], lambda _: next(answers))
+    answers = [{"angry": 0.9, "sad": 0.1}, {"angry": 0.2, "sad": 0.8001}]
+    [rated] = rate_utterances(ramp, [Utterance(1, 0.0, 11.0, "а")], lambda _: answers)
     assert rated == Utterance(1, 0.0, 11.0, "а", {"angry": 0.55, "sad": 0.45})
 
 
 def test_short_turn_stays_without_emotion(ramp):
     turns = [Utterance(0, 0.0, 0.9, "угу"), Utterance(1, 1.0, 2.0, "да")]
-    rated = rate_utterances(ramp, turns, lambda _: {"angry": 0.5})
+    rated = rate_utterances(ramp, turns, lambda parts: [{"angry": 0.5}] * len(parts))
     assert [u.emotion for u in rated] == [None, {"angry": 0.5}]
     assert rated[0] == turns[0]
 

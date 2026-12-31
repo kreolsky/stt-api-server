@@ -155,5 +155,5 @@ Not proven by any of this: MPS.
 
 ## Progress
 
-Done: steps 1-4.
-Next: step 5. Nothing is broken.
+Done: steps 1-5.
+Next: step 6. Nothing is broken.

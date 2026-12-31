@@ -39,7 +39,7 @@ class FakeRater:
         assert pcm.path.exists()
         if self.error:
             raise self.error
-        return rate_utterances(pcm, utterances, lambda _: RATED)
+        return rate_utterances(pcm, utterances, lambda parts: [RATED] * len(parts))
 
 
 @pytest.fixture

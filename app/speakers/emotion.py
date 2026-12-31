@@ -19,7 +19,10 @@ _MIN_SOUND_MS = 100
 
 _SAMPLES_PER_MS = SAMPLE_RATE // 1000
 
-Probabilities = Callable[[np.ndarray], dict[str, float]]
+_BATCH_PARTS = 8
+
+# Фрагменты одной пачки → вероятности каждого, в том же порядке.
+Probabilities = Callable[[list[np.ndarray]], list[dict[str, float]]]
 
 
 class EmotionRater:
@@ -47,16 +50,22 @@ class EmotionRater:
         """Те же реплики с полем emotion; короче _MIN_TURN_MS — без него."""
         return rate_utterances(pcm, utterances, self._probabilities)
 
-    def _probabilities(self, samples: np.ndarray) -> dict[str, float]:
-        """То же, что get_probs библиотеки, но без записи фрагмента в файл."""
+    def _probabilities(self, parts: list[np.ndarray]) -> list[dict[str, float]]:
+        """То же, что get_probs библиотеки, но пачкой и без записи фрагментов в файлы."""
         import torch
 
-        wave = torch.from_numpy(samples).to(self._model._device)[None]
-        length = torch.tensor([wave.shape[-1]], device=wave.device)
+        device = self._model._device
+        waves = torch.nn.utils.rnn.pad_sequence([torch.from_numpy(part) for part in parts], batch_first=True).to(device)
+        lengths = torch.tensor([len(part) for part in parts], device=device)
         with torch.inference_mode():
-            encoded, _ = self._model.forward(wave, length)
-            values = torch.softmax(self._model.head(encoded.mean(-1))[0].float(), -1).tolist()
-        return dict(zip(self._names, values, strict=True))
+            encoded, sizes = self._model.forward(waves, lengths)
+            # WHY: короткие фрагменты дополнены тишиной до длины самого длинного; среднее берём только
+            # по настоящим кадрам, иначе тишина изменила бы оценку.
+            mask = torch.arange(encoded.shape[-1], device=device)[None] < sizes[:, None]
+            mean = (encoded.float() * mask[:, None]).sum(-1) / sizes[:, None]
+            values = self._model.head(mean.to(next(self._model.head.parameters()).dtype))
+            rows = torch.softmax(values.float(), -1).tolist()
+        return [dict(zip(self._names, row, strict=True)) for row in rows]
 
 
 def rate_utterances(pcm: PcmFile, utterances: list[Utterance], probabilities: Probabilities) -> list[Utterance]:
@@ -66,13 +75,18 @@ def rate_utterances(pcm: PcmFile, utterances: list[Utterance], probabilities: Pr
     # WHY: три часа — около 690 МБ, целиком в память их не читаем.
     samples = np.memmap(pcm.path, dtype=np.float32, mode="r")
     total_ms = round(pcm.duration * 1000)
-    rated = []
-    for utterance in utterances:
-        parts = split_turn(utterance.start, utterance.end, total_ms)
-        # WHY: по одному фрагменту — дополнение тишиной в общем пакете изменило бы среднее по времени.
-        found = [probabilities(np.array(samples[a * _SAMPLES_PER_MS : b * _SAMPLES_PER_MS])) for a, b in parts]
-        rated.append(replace(utterance, emotion=_mean(found) if found else None))
-    return rated
+    turns = [split_turn(utterance.start, utterance.end, total_ms) for utterance in utterances]
+    # WHY: в пачке все фрагменты дополняются до самого длинного; рядом по длине — меньше лишнего счёта.
+    spans = sorted({span for parts in turns for span in parts}, key=lambda span: (span[1] - span[0], span))
+    found: dict[tuple[int, int], dict[str, float]] = {}
+    for first in range(0, len(spans), _BATCH_PARTS):
+        batch = spans[first : first + _BATCH_PARTS]
+        answers = probabilities([np.array(samples[a * _SAMPLES_PER_MS : b * _SAMPLES_PER_MS]) for a, b in batch])
+        found.update(zip(batch, answers, strict=True))
+    return [
+        replace(utterance, emotion=_mean([found[span] for span in parts]) if parts else None)
+        for utterance, parts in zip(utterances, turns, strict=True)
+    ]
 
 
 def split_turn(start: float, end: float, total_ms: int) -> list[tuple[int, int]]:
