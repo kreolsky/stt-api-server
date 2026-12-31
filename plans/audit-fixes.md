@@ -164,5 +164,15 @@ Done: steps 1-6, Validation 1-4 and the self-review, 2026-12-31. On orange:
 - Extra: the branch in a throwaway container with `config.orange.json` answered 200 to the requests of Validation 5; the log line shows
   `ожидание 3.02 с, выполнение 0.79 с`. Answers were not compared with prod.
 
-Next: the user confirms the merge into `dev`, then the deploy (rest of step 7, Validation 5 and 6). It restarts the container, so the
-memory check in `plans/BACKLOG.md` starts its day again. Nothing is broken.
+In prod since 2026-12-31 07:22 UTC (`9ad524b`). Validation 5, same 10 requests before and after: texts, words, speakers and subtitles are
+equal. **Emotion is outside the 0.01 limit** on 1 of 61 rated turns of rec1: 0.057 on the turn 543.36-544.92 s (neutral 0.678 -> 0.628),
+the rest within 0.008, no change of the top emotion. Cause: the padding of the batch, it changes what the encoder returns for the real
+frames. A batch of one gives the old answer exactly, and float32 gives the same 0.058, so neither the mask nor fp16 is to blame.
+Validation 6: `ожидание 2.95 с, выполнение 0.74 с`, before it was `выполнение 5.78 с` for both together.
+
+Memory check of `plans/BACKLOG.md`: last reading of the old container 3053248 kB parent, 1791064 kB child at 07:21 UTC. New baseline
+3241876 kB parent, 1723156 kB child at 07:23 UTC after 10 requests, container started 07:22:19 UTC; return no earlier than
+2027-01-01 07:25 UTC.
+
+Next: the user decides whether the emotion difference stays or `269bc67` is reverted; move the new baseline into the backlog line, which has
+uncommitted edits of another session. Nothing is broken.
