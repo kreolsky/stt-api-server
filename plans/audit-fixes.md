@@ -155,5 +155,14 @@ Not proven by any of this: MPS.
 
 ## Progress
 
-Done: steps 1-6.
-Next: step 7. Nothing is broken.
+Done: steps 1-6, Validation 1-4 and the self-review, 2026-12-31. On orange:
+
+- Tests: 187 passed, nothing skipped.
+- Heads: all 8 transcripts equal; rec1 `v4_rnnt` e2e 1.51 -> 1.01 s, `multilingual_v2_rnnt` e2e 2.65 -> 1.91 s.
+- Emotion, only the rating: rec1 3.90 -> 0.64 s, rec2 4.44 -> 0.73 s; largest difference 0.010, no change of the top emotion.
+- Devices: all three cases behave as in Validation 4.
+- Extra: the branch in a throwaway container with `config.orange.json` answered 200 to the requests of Validation 5; the log line shows
+  `ожидание 3.02 с, выполнение 0.79 с`. Answers were not compared with prod.
+
+Next: the user confirms the merge into `dev`, then the deploy (rest of step 7, Validation 5 and 6). It restarts the container, so the
+memory check in `plans/BACKLOG.md` starts its day again. Nothing is broken.
