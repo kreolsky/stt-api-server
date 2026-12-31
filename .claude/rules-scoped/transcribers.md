@@ -38,8 +38,8 @@ make those engines wait for emotion, it would deadlock.
 
 ## Device placement
 
-`resolve_device()` (`app/backends/device.py`) falls back CUDA -> MPS -> CPU, and to `cuda:0` with a warning when `device_id` is out of
-range. The dev machine takes the MPS path and prod the CUDA one, so a change verified locally has not been
+`resolve_device()` (`app/backends/device.py`) falls back CUDA -> MPS -> CPU. With CUDA, a `device_id` that has no GPU is an error, never
+another GPU: the engine fails to load (see the INVARIANT there). The dev machine takes the MPS path and prod the CUDA one, so a change verified locally has not been
 verified on the path that matters. Verify on orange.
 
 ## Library patches

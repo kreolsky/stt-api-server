@@ -1,14 +1,17 @@
 """Чистая логика бэкендов и сборка сегментов. Работают без torch и без библиотек моделей."""
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from app.audio import BYTES_PER_SECOND, PcmFile
+from app.backends import gigaam as gigaam_module
 from app.backends import tinyasr
 from app.backends.gigaam import GigaAMBackend
 from app.backends.tinyasr import TinyASRBackend
+from app.config import ConfigError
 from app.transcript import Segment, Transcript, Word, group_words, join_words
 
 
@@ -182,17 +185,11 @@ def test_tinyasr_language(monkeypatch, language, detected, used):
 
 
 @pytest.mark.parametrize(
-    ("settings", "gpus", "device"),
-    [
-        ({"device_id": 1}, 2, "cuda:1"),
-        ({"device_id": 5}, 2, "cuda:0"),
-        ({"device_id": -1}, 2, "cuda:0"),
-        ({"device_id": True}, 2, "cuda:0"),
-        ({"device_id": "1"}, 2, "cuda:0"),
-        ({}, 0, "cpu"),
-    ],
+    ("device_id", "gpus", "device"),
+    [(1, 2, "cuda:1"), (0, 1, "cuda:0"), (0, 0, "cpu"), (5, 2, None), (2, 2, None), (-1, 2, None)],
 )
-def test_resolve_device(monkeypatch, settings, gpus, device):
+def test_resolve_device(monkeypatch, device_id, gpus, device):
+    """device=None — такого GPU нет, отказ."""
     pytest.importorskip("torch")
     from app.backends import device as module
 
@@ -202,7 +199,41 @@ def test_resolve_device(monkeypatch, settings, gpus, device):
         device=str,
     )
     monkeypatch.setattr(module, "torch", fake)
-    assert module.resolve_device(settings) == device
+    if device is None:
+        with pytest.raises(RuntimeError, match=f"индексом {device_id}, доступно GPU: {gpus}"):
+            module.resolve_device(device_id)
+        return
+    assert module.resolve_device(device_id) == device
+
+
+@pytest.fixture
+def library(monkeypatch):
+    """Подменяет torch, gigaam и выбор устройства; library.model — модель, которую вернёт load_model."""
+    devices = []
+    fake = SimpleNamespace(devices=devices, model=None)
+    vad = SimpleNamespace(get_vad_model=lambda device: None)
+    gigaam = SimpleNamespace(load_model=lambda variant, device: fake.model, vad_utils=vad)
+    torch = SimpleNamespace(backends=SimpleNamespace(cudnn=SimpleNamespace(enabled=True)))
+    device = SimpleNamespace(resolve_device=lambda device_id: devices.append(device_id) or "cpu")
+    modules = {"gigaam": gigaam, "gigaam.vad_utils": vad, "torch": torch, "app.backends.device": device}
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(gigaam_module, "_patch_load_audio", lambda: None)
+    return fake
+
+
+@pytest.mark.parametrize("device_id", [True, "1", 1.0, None])
+def test_gigaam_refuses_a_device_id_of_a_wrong_type(library, device_id):
+    with pytest.raises(ConfigError, match="gigaam.device_id"):
+        GigaAMBackend({"variant": "v4_rnnt", "device_id": device_id})
+    assert library.devices == []
+
+
+@pytest.mark.parametrize(("settings", "used"), [({}, 0), ({"device_id": 1}, 1)])
+def test_gigaam_device_id(library, settings, used):
+    library.model = SimpleNamespace(heads={"e2e": 1, "raw": 1}, language_embedding=None, _device="cpu")
+    GigaAMBackend({"variant": "v4_rnnt", **settings})
+    assert library.devices == [used]
 
 
 @pytest.mark.parametrize("name", ["config.json", "config.orange.json"])

@@ -24,7 +24,7 @@ class Diarizer:
         # INVARIANT: этот модуль не загружается в процессе сервиса, только в дочернем, см. worker.py.
         # Why: флаг общий на процесс, а у GigaAM с cuDNN утекает память на каждой новой длине аудио.
         torch.backends.cudnn.enabled = True
-        self._device = resolve_device({"device_id": device_id})
+        self._device = resolve_device(device_id)
         self._pipeline = Pipeline.from_pretrained(str(weights)).to(self._device)
         # WHY: _shared_embeddings повторяет только ветку exclude_overlap=True; с другим конфигом весов разметка разойдётся.
         if not self._pipeline.embedding_exclude_overlap:

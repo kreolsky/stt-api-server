@@ -103,11 +103,13 @@ class GigaAMBackend:
     def __init__(self, settings: dict[str, Any]) -> None:
         """
         Raises:
-            ConfigError: Неверные ключи settings или у модели нет голов.
-            Exception: Веса не загрузились или версия gigaam не подходит патчу.
+            ConfigError: Неверные ключи или типы settings или у модели нет голов.
+            Exception: Нет GPU с индексом device_id, веса не загрузились или версия gigaam не подходит патчу.
         """
         check_keys(settings, {"variant"}, {"device_id"}, "gigaam")
         check_type(settings["variant"], str, "gigaam.variant")
+        device_id = settings.get("device_id", 0)
+        check_type(device_id, int, "gigaam.device_id")
 
         import gigaam
         import gigaam.vad_utils
@@ -121,7 +123,7 @@ class GigaAMBackend:
         _patch_load_audio()
 
         self.variant = settings["variant"]
-        device = resolve_device(settings)
+        device = resolve_device(device_id)
         logger.info("Загрузка модели GigaAM: %s (device=%s)", self.variant, device)
         self._model = gigaam.load_model(self.variant, device=str(device))
         if not hasattr(self._model, "heads"):

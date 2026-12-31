@@ -106,7 +106,8 @@ If the engine of the default model fails to load, the service does not start. An
 
 ### GigaAM
 
-`variant` is `v4_rnnt` (Russian) or `multilingual_v2_rnnt`; `device_id` is the CUDA device. Each model picks a `head`: `e2e` gives text
+`variant` is `v4_rnnt` (Russian) or `multilingual_v2_rnnt`; `device_id` is the index of the CUDA GPU, 0 if
+not set; if there is no such GPU, the engine fails to load. Each model picks a `head`: `e2e` gives text
 with punctuation and numbers, `raw` gives plain lowercase words. Both heads share one copy of the weights.
 
 ### TinyASR (CPU)
@@ -347,7 +348,8 @@ is on, it keeps the emotions of the requests that asked for them, for the same `
 
 ### Device
 
-The service takes a CUDA GPU (`device_id`), else Apple Silicon MPS, else the CPU. TinyASR always runs on the CPU.
+The service takes a CUDA GPU (`device_id`), else Apple Silicon MPS, else the CPU. If the machine has CUDA but no GPU with that index,
+the model does not move to another GPU: its engine fails to load, see [Engines and models](#engines-and-models). TinyASR always runs on the CPU.
 
 ### Transcription history
 

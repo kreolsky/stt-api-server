@@ -28,7 +28,7 @@ class EmotionRater:
     def __init__(self, device_id: int) -> None:
         """
         Raises:
-            Exception: Веса не загрузились.
+            Exception: Нет GPU с индексом device_id или веса не загрузились.
         """
         import gigaam
         import torch
@@ -37,7 +37,7 @@ class EmotionRater:
 
         # Почему cuDNN выключен — см. INVARIANT в app/backends/gigaam.py.
         torch.backends.cudnn.enabled = False
-        device = resolve_device({"device_id": device_id})
+        device = resolve_device(device_id)
         logger.info("Загрузка модели эмоций (device=%s)", device)
         self._model = gigaam.load_model("emo", device=str(device))
         self._names = [self._model.id2name[i] for i in range(len(self._model.id2name))]
