@@ -30,7 +30,10 @@ STOP_PROD = re.compile(
     r"|\bdocker\s+(?:container\s+)?(stop|kill|rm)\s+[^;&|\n]*whisper-api"
 )
 CONFIG = r"[^\s;&|'\"]*\bconfig(?:\.orange)?\.json\b"
-CONFIG_WRITE = re.compile(rf">\s*{CONFIG}|\bsed\s+[^;&|\n]*-i[^;&|\n]*{CONFIG}|\b(?:tee|rm)\s+[^;&|\n]*{CONFIG}")
+# WHY: (?<![\w-]), а не \b: иначе флаг --rm у docker run считается командой rm.
+CONFIG_WRITE = re.compile(
+    rf">\s*{CONFIG}|\bsed\s+[^;&|\n]*-i[^;&|\n]*{CONFIG}|(?<![\w-])(?:tee|rm)\s+[^;&|\n]*{CONFIG}"
+)
 SCP_TO_ORANGE = re.compile(r"\bscp\s+([^;&|\n]*?)\s\S*(?:orange|10\.10\.1\.20):\S*\s*(?:$|[;&|\n])")
 
 SCOPED_RULES = (
@@ -202,6 +205,9 @@ def self_test() -> int:
         "ssh orange 'docker stop whisper-api-whisper-api-1'",
         "ssh orange 'sed -i s/a/b/ config.orange.json'",
         "ssh orange 'echo {} > /srv/config.json'",
+        "ssh orange 'rm -f /srv/config.orange.json'",
+        "ssh orange 'docker run --rm x; rm config.json'",
+        "ssh orange 'echo {} | tee config.json'",
         "scp config.json orange:/srv/",
         "scp app/routes.py orange:/srv/app/",
     ]
@@ -216,6 +222,7 @@ def self_test() -> int:
         "docker compose down",
         "ssh orange 'systemctl status whisper.service'",
         "ssh orange 'cat config.orange.json'",
+        "ssh orange 'docker run --rm x python server.py --config config.orange.json'",
         "scp orange:/srv/config.json /tmp/x/",
         "sed -i '' s/a/b/ config.json",
     ]
