@@ -1,6 +1,6 @@
 # Emotion of each speaker turn
 
-**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, steps 1-5 done, in prod since 2026-12-30; step 6 (router) waits for the user's word
+**Date:** 2026-12-30 · **Size:** M · **Status:** decisions agreed with the user on 2026-12-30, all steps done, in prod since 2026-12-30, on port 5042 and through the router; the one-day memory check is still open (`plans/BACKLOG.md`)
 
 ## Intent
 
@@ -185,3 +185,14 @@ Not proven by this: accuracy on real calls. For that the user would mark 20-30 t
   - Memory of the main process: 2137 -> 3254 MB on the host, as on the stand; GPU 1: 16754 -> 17793 MiB, 6332 MiB free.
   - Not proven: memory over a day (new baseline in `plans/BACKLOG.md`); accuracy on real calls. In prod only `rec1.m4a` was sent, the other formats and three hours were checked on the stand.
   - **Next: step 6**, the router, only on the user's word. Until then it drops `include` silently.
+- 2026-12-30 · **Step 6 done:** router commit `c140df3`, pushed to its `dev`; both instances show `v1.4.0-3-gc140df3` in `/health`. Before the deploy `src/` on both equalled `c538d02`, so nothing else was shipped.
+  10 new tests, 9 of them red on the old code (the tenth pins the request without the new fields); its unit suite: 827 passed. `/review`: no defects; its one nit is fixed on 2026-12-31: the router's README names the new fields.
+  - **Validation 7** passed on `rec1.m4a` through the main router, port 8777, 13 requests in total. Every comparison is of the whole answer; only `processing_time` differs.
+    Answers and scripts: `orange:~/stt-speakers/val/router-emotion`.
+    - Without `include`: `stt/gigaam/speakers` and `stt/gigaam` equal the answers saved before the deploy.
+    - `include[]=emotion`: equals port 5042, 69 segments, 61 rated; `include=emotion` gives the same.
+    - `num_speakers=2`: equals port 5042, 2 speakers and 62 segments instead of 11 and 69.
+    - 400 with the message of the service: `include: emotion needs response_format diarized_json`, `num_speakers: must be a whole number from 1 to 50`, `min_speakers: must not exceed max_speakers`.
+  - If `num_speakers` comes twice, the router sends only the last value.
+  - Not proven: transcription through `server-ai-api-ext` (only its start and `/health`); the router's `tests/api`, which need a local container; the OpenAI SDK through the router; valid `min_speakers` / `max_speakers`
+    on a real recording (only the unit tests and the refusal); other formats and long files through the router.
