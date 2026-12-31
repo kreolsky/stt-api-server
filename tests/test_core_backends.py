@@ -36,6 +36,38 @@ class FakeGigaAM:
         return self._answer("long", kwargs)
 
 
+class TwoHeads:
+    """Как GigaAMDualASR: оба пути зовут self._decode по позиции; decoded — какие головы декодированы."""
+
+    _device = "cpu"
+    language_embedding = None
+
+    def __init__(self):
+        self.heads = {"e2e": "e2e", "raw": "raw"}
+        self.decodings = {"e2e": "dec-e2e", "raw": "dec-raw"}
+        self.decoded = []
+
+    def _decode_head(self, head, decoding, encoded, encoded_lengths, wav_lengths=None, word_timestamps=False):
+        assert (encoded, encoded_lengths, wav_lengths, word_timestamps) == ("enc", "lens", "wavs", False)
+        self.decoded.append(head)
+        return [(f"{head} {decoding}", None)]
+
+    def _decode(self, encoded, encoded_lengths, wav_lengths, word_timestamps=False):
+        args = (encoded, encoded_lengths, wav_lengths, word_timestamps)
+        return {name: self._decode_head(head, self.decodings[name], *args) for name, head in self.heads.items()}
+
+    def transcribe(self, path, word_timestamps, language):
+        decoded = self._decode("enc", "lens", "wavs", word_timestamps)
+        return {name: _raw(items[0][0]) for name, items in decoded.items()}
+
+    def transcribe_longform(self, path, word_timestamps, merge_gap, language):
+        # Как в библиотеке: в ответе все головы, у недекодированных нет сегментов.
+        segments = {name: [] for name in self.heads}
+        for name, items in self._decode("enc", "lens", "wavs", word_timestamps).items():
+            segments[name] += [_raw(text) for text, _ in items]
+        return {name: SimpleNamespace(segments=found) for name, found in segments.items()}
+
+
 def _gigaam(model, languages=()):
     backend = GigaAMBackend.__new__(GigaAMBackend)
     backend._model, backend._languages = model, set(languages)
@@ -231,9 +263,27 @@ def test_gigaam_refuses_a_device_id_of_a_wrong_type(library, device_id):
 
 @pytest.mark.parametrize(("settings", "used"), [({}, 0), ({"device_id": 1}, 1)])
 def test_gigaam_device_id(library, settings, used):
-    library.model = SimpleNamespace(heads={"e2e": 1, "raw": 1}, language_embedding=None, _device="cpu")
+    library.model = TwoHeads()
     GigaAMBackend({"variant": "v4_rnnt", **settings})
     assert library.devices == [used]
+
+
+def test_gigaam_decodes_only_the_requested_head(library):
+    library.model = TwoHeads()
+    backend = GigaAMBackend({"variant": "v4_rnnt"})
+    asked = [("e2e", 1.0), ("raw", 1.0), ("raw", 30.0), ("e2e", 30.0), ("raw", 1.0)]
+    for head, duration in asked:
+        assert _run(backend, duration, head=head).text == f"{head} dec-{head}"
+    assert library.model.decoded == [head for head, _ in asked]
+
+
+@pytest.mark.parametrize("missing", ["_decode", "_decode_head", "decodings"])
+def test_gigaam_refuses_a_library_without_the_patched_names(library, missing):
+    names = ("heads", "decodings", "_decode", "_decode_head", "language_embedding", "_device")
+    model = TwoHeads()
+    library.model = SimpleNamespace(**{name: getattr(model, name) for name in names if name != missing})
+    with pytest.raises(RuntimeError, match=f"нет {missing}, несовместимая версия gigaam"):
+        GigaAMBackend({"variant": "v4_rnnt"})
 
 
 @pytest.mark.parametrize("name", ["config.json", "config.orange.json"])

@@ -44,5 +44,6 @@ verified on the path that matters. Verify on orange.
 
 ## Library patches
 
-`_patch_load_audio()` in `gigaam.py` replaces `load_audio` of the `gigaam` library. A mismatch **crashes the load** on purpose:
-the installed version is not the one the patch was written for. Never wrap it in a bare `except`.
+Two patches of the `gigaam` library, both in `gigaam.py`: `_patch_load_audio()` replaces `load_audio`, and
+`GigaAMBackend._patch_decode()` replaces `_decode` of the model, so that only the requested head is decoded. A mismatch **crashes the
+load** on purpose: the installed version is not the one the patch was written for. Never wrap them in a bare `except`.

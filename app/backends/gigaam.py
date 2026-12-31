@@ -128,6 +128,7 @@ class GigaAMBackend:
         self._model = gigaam.load_model(self.variant, device=str(device))
         if not hasattr(self._model, "heads"):
             raise ConfigError(f"gigaam: у модели {self.variant} нет голов e2e и raw")
+        self._patch_decode()
 
         # WHY: get_vad_model кэширует модель по устройству; прогреваем на загрузке, чтобы первый
         # longform-запрос не платил за скачивание и инициализацию. Ключ кэша — тот же объект, что у longform.
@@ -136,6 +137,26 @@ class GigaAMBackend:
         embedding = self._model.language_embedding
         self._languages = set(embedding.languages) if embedding is not None else set()
         logger.info("Модель GigaAM загружена: %s (device=%s)", self.variant, device)
+
+    def _patch_decode(self) -> None:
+        """
+        Заменяет _decode модели: декодируется только голова self._head, а не все.
+
+        RuntimeError — у модели нет нужных методов: версия gigaam не та, под которую написан патч.
+        """
+        model = self._model
+        for name in ("_decode", "_decode_head", "decodings"):
+            if not hasattr(model, name):
+                raise RuntimeError(f"{type(model).__name__}: нет {name}, несовместимая версия gigaam")
+
+        def decode(encoded: Any, encoded_lengths: Any, wav_lengths: Any, word_timestamps: bool = False) -> Any:
+            name = self._head
+            head, decoding = model.heads[name], model.decodings[name]
+            return {name: model._decode_head(head, decoding, encoded, encoded_lengths, wav_lengths, word_timestamps)}
+
+        # WHY: библиотека декодирует обе головы, а запросу нужна одна. Без второй 562 с аудио занимают
+        # 1,01 с вместо 1,51, а 20 с — 0,120 вместо 0,197 (RTX 3090); текст, слова и сегменты те же.
+        model._decode = decode
 
     def check_options(self, options: dict[str, Any]) -> None:
         check_keys(options, {"head"}, set(), f"gigaam ({self.variant})")
@@ -151,6 +172,8 @@ class GigaAMBackend:
         # WHY: на нескольких миллисекундах GigaAM падает (stft).
         if pcm.duration < _MIN_AUDIO_S:
             return Transcript("", None, [] if words else None, tag)
+        # WHY: голову читает замена _decode; атрибута достаточно — все вызовы идут из одного потока (base.py).
+        self._head = options["head"]
         longform = pcm.duration > _LONGFORM_THRESHOLD_S
         if longform:
             heads = self._model.transcribe_longform(
@@ -161,7 +184,7 @@ class GigaAMBackend:
 
         # INVARIANT: обе головы, e2e и raw, доступны у обеих моделей GigaAM; голову выбирает запрос.
         # Why: клиентам нужен и оформленный, и сырой текст.
-        result = heads[options["head"]]
+        result = heads[self._head]
         transcript = self._from_longform(result, words) if longform else self._from_short(result, words)
         return replace(transcript, language=tag)
 
