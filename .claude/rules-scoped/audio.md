@@ -1,41 +1,26 @@
-# Audio pipeline — read before editing `app/audio/**`
+# Audio — read before editing `app/audio.py`
 
-## Decoding
+## One decoder for everything
 
-Backends decode the audio themselves: GigaAM through its library, TinyASR through its own `ffmpeg` pipe.
-Both need 16 kHz mono. `utils.py` only measures the duration with `ffprobe`.
+`decode()` turns any upload into a PCM file (mono float32, 16 kHz, no header) with one `ffmpeg` run. Backends, diarization and
+emotion read that file and never see the original. Do not decode anywhere else.
 
-## External binaries
+* `ffmpeg` is the only judge of the format: there is no extension or MIME check. What it cannot decode is `AudioError` -> 400.
+* `_DEMUXERS` is a security boundary, not a format list for convenience: see the INVARIANT in `decode()`. Never add a
+  demuxer that can refer to other files or addresses (`hls`, `concat`, `dash`).
+* Client errors are `AudioError`; an environment failure (no space, no `ffmpeg`) must stay another exception and give a 500.
+* A missing `ffmpeg` stops the start. Keep it that way.
 
-`ffmpeg` and `ffprobe` are external processes, not libraries.
+## New formats
 
-* **Always check return codes.** `check=True` raises `CalledProcessError`; catch it and
-  surface `e.stderr` — a bare "conversion failed" with the actual ffmpeg message discarded
-  is the single most common way to lose an hour here.
-* Their absence is an environment failure, not a request failure: crash loudly rather than
-  degrading.
-* A working local ffmpeg does not imply the same version/codecs on orange. Format bugs are
-  reproduced on the server.
+3gp and opus each once shipped as their own patch. Before a per-format branch, apply the "name the class" rule
+(`workflow.md`): normalize in `decode()`. A new container = its demuxer in `_DEMUXERS`, then a real transcription of such a file
+against the running service. The `ffmpeg` on the Mac is not the one in the image (pinned in the `Dockerfile`), so format bugs are
+reproduced on the server.
 
 ## Temp files
 
-**Always** `create_temp_file()` from `app/infrastructure/storage.py` — never raw
-`tempfile.mktemp` / `NamedTemporaryFile`. Every intermediate path must end up in the cleanup
-list; a leaked temp file per request fills the disk slowly enough that nobody notices until
-the service dies.
+`Pipeline` owns them: one folder per request inside its work directory, removed when the last job ends. Write intermediate files
+only there; nothing else cleans up.
 
-## The format trap
-
-3gp and opus each shipped as their own patch. Before writing per-format branch #3, apply the
-"name the class" rule (`workflow.md`): if the class of inputs that breaks has more than two
-members, the fix is a normalization at the conversion boundary, not another `if`.
-
-New format support = a validator entry (`app/infrastructure/validation.py`, extension + MIME)
-AND a real transcription test of that format against the running service. Extension checks
-pass trivially; MIME detection via python-magic is where reality intervenes.
-
-## Sources
-
-New input method → a `get_*_file()` function in `app/audio/sources.py` returning the
-`(temp_path, filename, error)` triple. Keep the triple: routes branch on `error` being
-non-None. Enforce the size limit inside the source function (`_check_size`).
+Test the file that must be **refused**: text, an empty file, a playlist, a video without sound.

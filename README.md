@@ -1,168 +1,136 @@
 # STT API server
 
-A local, OpenAI-compatible speech recognition API service with pluggable ASR backends (GigaAM, TinyASR). This service provides a straightforward way to transcribe audio files in various formats with high accuracy and is designed to be compatible with the OpenAI audio transcription API.
+A local speech recognition service with the OpenAI audio transcription API. It runs GigaAM and TinyASR models, tells
+speakers apart and can rate the emotion of each speaker turn.
 
 ![Client Interface](client.png)
 
 ## Features
 
-- 🔊 High-quality speech recognition using GigaAM and TinyASR models
-- 🌐 OpenAI-compatible API endpoints
-- 🚀 Hardware acceleration support (CUDA, MPS)
-- 📊 Optional timestamp generation for word-level alignment
-- 🎧 Convenient built-in client with text editing and audio playback capabilities
-- 📱 Responsive web interface included
-- 📝 Transcription history logging
+- OpenAI-compatible `/v1/audio/transcriptions`, works with the OpenAI SDK
+- Several models in one process, chosen by the `model` parameter
+- Speakers and the emotion of speaker turns
+- Response formats: `json`, `text`, `verbose_json`, `srt`, `vtt`, and `diarized_json` for models with speakers
+- Word and segment timestamps
+- Asynchronous requests
+- CUDA, Apple Silicon (MPS) or CPU
+- Built-in web client and a history of results
 
 ## Requirements
 
-- Python 3.12+ recommended
-- CUDA-compatible GPU (optional, for faster processing)
-- FFmpeg for audio processing
+- FFmpeg
+- Python 3.12+ for a run without Docker
+- An NVIDIA GPU is optional but much faster
 
 ## Installation
 
-### Using server.sh (recommended)
+### Docker
 
-1. Clone the repository:
+`docker-compose.yml` is the setup of our own server: it reads `config.orange.json`, mounts model folders from the host and expects
+NVIDIA GPUs. Change the config name and the volumes to yours, then:
+
 ```bash
 git clone https://github.com/kreolsky/stt-api-server.git
 cd stt-api-server
+docker compose up -d --build
 ```
 
-2. Run the server script with the update flag to create and set up the conda environment:
-```bash
-chmod +x server.sh
-./server.sh --update
-```
+### Without Docker
 
-This will:
-- Create a conda environment named "whisper-api" with Python 3.12
-- Install all required dependencies
-- Start the service
+`./server.sh` creates a conda environment `whisper-api`, installs the dependencies and starts the service with `config.json`;
+`./server.sh --update` also updates the dependencies. By hand:
 
-### Manual installation
-
-1. Create and activate a conda environment:
 ```bash
 conda create -n whisper-api python=3.12
 conda activate whisper-api
+pip install -r requirements.txt -c constraints.txt
+python server.py --config config.json
 ```
 
-2. Install the required dependencies:
-```bash
-pip install -r requirements.txt
-```
-
-3. Start the service:
-```bash
-python server.py
-```
+GigaAM weights are downloaded to `~/.cache/gigaam` on the first start.
 
 ## Configuration
 
-The service is configured through the `config.json` file:
+The service reads one JSON file, `config.json` by default. An unknown, missing or wrong key stops the start with a message that
+names it. A minimal config:
 
 ```json
 {
-    "service_port": 5042,
-    "model_type": "gigaam",
-    "loaded_models": ["gigaam"],
-    "models": {
-        "gigaam": {"variant": "v4_rnnt", "device_id": 0, "head": "e2e"}
-    },
-    "enable_history": true,
-    "max_history_days": 30,
-    "return_timestamps": false,
-    "file_validation": {
-        "max_file_size_mb": 500,
-        "allowed_extensions": [".wav", ".mp3", ".ogg", ".flac", ".m4a", ".oga", ".aac", ".webm"],
-        "allowed_mime_types": ["audio/wav", "audio/mpeg", "audio/ogg", "audio/flac", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/webm"]
-    },
-    "log_level": "INFO",
-    "log_file": "logs/whisper_api.log",
-    "request_logging": {
-        "exclude_endpoints": ["/health", "/static"]
+  "default_model": "gigaam",
+  "engines": {
+    "gigaam": {
+      "backend": "gigaam",
+      "enabled": true,
+      "variant": "v4_rnnt",
+      "device_id": 0,
+      "models": {
+        "gigaam": { "head": "e2e" },
+        "gigaam-raw": { "head": "raw" }
+      }
     }
+  },
+  "aliases": { "whisper-1": "gigaam" }
 }
 ```
 
-### Configuration parameters
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `default_model` | required | Model for requests without `model` |
+| `engines` | required | Sets of weights to load, see below |
+| `aliases` | none | Extra names that lead to a model |
+| `speakers`, `emotion` | none | See [Speakers and emotion](#speakers-and-emotion) |
+| `version` | `1.0.0` | Version shown in `/health` |
+| `service_port` | 5042 | Port |
+| `max_file_size_mb` | 500 | Larger uploads get 413 |
+| `max_audio_hours` | 12 | Longer recordings get 400 |
+| `max_queue` | 64 | Requests that may wait for one engine; the rest get 503 |
+| `transcription_timeout_s` | 300 | Longest wait of a synchronous request, then 504 |
+| `shutdown_timeout_s` | 110 | How long a stopping service waits for started jobs |
+| `enable_history` | true | Save results to `history/` |
+| `max_history_days` | 30 | Days to keep them, 0 keeps them forever |
+| `log_level`, `log_file` | `INFO`, `logs/whisper_api.log` | Logging |
+| `request_logging.exclude_endpoints` | `/health`, `/static` | Paths left out of the request log |
 
-| Parameter | Description |
-|-----------|-------------|
-| `service_port` | Port on which the service will run |
-| `model_type` | Required. Default model for requests without a `model` parameter |
-| `loaded_models` | List of model names to load at startup (the simultaneously-available set). Omit for the legacy single-model behaviour |
-| `enable_history` | Whether to save transcription history (true/false) |
-| `max_history_days` | Number of days to keep transcription history before rotation |
-| `return_timestamps` | Whether to return timestamps in the transcription |
-| `device_id` | CUDA device index per model (set inside each `models.<name>` section) |
-| `file_validation.max_file_size_mb` | Maximum allowed file size in megabytes |
-| `file_validation.allowed_extensions` | List of accepted audio file extensions |
-| `file_validation.allowed_mime_types` | List of accepted MIME types |
-| `log_level` | Logging level (DEBUG, INFO, WARNING, ERROR) |
-| `log_file` | Path to the log file |
-| `request_logging.exclude_endpoints` | Endpoints excluded from request logging |
+### Engines and models
 
-### Multiple models (multi-GPU)
+An engine is one set of weights. It handles requests one at a time and has its own queue. Its keys:
 
-The server can load several transcribers in one process, each pinned to its own
-GPU. Requests without `model` go to the default; requests with `model=<name>`
-are routed to the matching loaded model.
+- `backend` — `gigaam` or `tinyasr`;
+- `enabled` — a disabled engine is checked but not loaded, and its models are unknown to clients;
+- `models` — public model names with their options;
+- `language` — optional, the language for requests that do not name one;
+- the backend's own keys.
 
-Three top-level knobs in `config.json` drive this:
+If the engine of the default model fails to load, the service does not start. Any other failed engine is skipped and listed in
+`failed_engines` of `/health`.
 
-- `model_type` — the **default** model.
-- `loaded_models` — the **list of model names to instantiate at startup**.
-- `device_id` inside each `models.<name>` section — **which GPU** that model runs on.
+### GigaAM
 
-```json
-{
-  "model_type": "gigaam",
-  "loaded_models": ["gigaam", "tinyasr"],
-  "models": {
-    "gigaam":  { "variant": "v4_rnnt", "device_id": 0, "head": "e2e" },
-    "tinyasr": { "...": "CPU only, no device_id; see the TinyASR section below" }
-  }
-}
-```
-
-Notes:
-
-- An old config without `loaded_models` behaves exactly as before — one model.
-- `model_type` is always implicitly part of `loaded_models` (prepended if missing)
-  and must have a `models.<name>` section (startup fails fast otherwise).
-- A `loaded_models` entry without a `models.<name>` section is logged and skipped.
-- `max_concurrent_inference` is applied per transcriber instance, so each GPU
-  gets its own limit. Startup takes roughly as long as loading all models
-  sequentially — expect a longer window before `/health` turns green.
-- `CUDA_VISIBLE_DEVICES` must **not** be restricted for the service on a
-  multi-GPU host — all GPUs must be visible.
+`variant` is `v4_rnnt` (Russian) or `multilingual_v2_rnnt`; `device_id` is the CUDA device. Each model picks a `head`: `e2e` gives text
+with punctuation and numbers, `raw` gives plain lowercase words. Both heads share one copy of the weights.
 
 ### TinyASR (CPU)
 
-`tinyasr` runs [TinyASR](https://github.com/dkaraush/tinyasr) on the CPU, for English, Russian
+[TinyASR](https://github.com/dkaraush/tinyasr) runs on the CPU, for English, Russian
 and Ukrainian. The `Dockerfile` builds `libtinyasr.so`; outside Docker, build it from the same
 pinned commit. The models are the `en-ru-uk.tzf`, `silero_vad.onnx` and `tinylid.bin` files from
 the Hugging Face repo `TelegramMessenger/TinyASR`, unpacked with `gunzip`.
 
 ```json
 "tinyasr": {
+  "backend": "tinyasr",
+  "enabled": true,
   "lib_path": "/usr/local/lib/libtinyasr.so",
   "model_path": "/path/to/en-ru-uk.tzf",
   "vad_path": "/path/to/silero_vad.onnx",
   "lid_path": "/path/to/tinylid.bin",
   "threads": 4,
-  "language": "auto"
+  "models": { "tinyasr": {} }
 }
 ```
 
-- All keys except `language` are required. Keep `"language": "auto"`: without it, a request
-  that names no language is recognized as English, and speech in another language is lost.
-- A supported `language` in the request (`en`, `ru`, `uk`) is used as is. Otherwise the language
-  is detected once, from the first minute, and applies to the whole file.
-- `prompt` and `temperature` are ignored. Timestamps are per word.
+A supported `language` in the request (`en`, `ru`, `uk`) is used as is. Otherwise the language
+is detected once, from the first minute, and applies to the whole file.
 
 ## Web interface
 
@@ -189,7 +157,7 @@ curl http://localhost:5042/health
 
 ### Get available models
 
-Lists every model loaded at startup (one entry per `loaded_models` entry):
+Lists every available model:
 
 ```bash
 curl http://localhost:5042/v1/models
@@ -202,18 +170,27 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F file=@audio.mp3
 ```
 
-A request without a `model` parameter is routed to the default model
-(`config.model_type`). To target a specific loaded model, pass `model=<name>`:
+Any format that FFmpeg reads from a WAV, MP3, OGG, FLAC, AAC, MP4/M4A/3GP or Matroska/WebM file is accepted, video included.
+
+| Field | Description |
+|-------|-------------|
+| `file` | Required |
+| `model` | A name from `/v1/models` or an alias; without it, the default model. An unknown name gives 404 |
+| `language` | Language code; ignored if the model does not support it |
+| `response_format` | `json` (default), `text`, `verbose_json`, `srt`, `vtt`, `diarized_json` |
+| `timestamp_granularities[]` | `segment` (default), `word`; for `verbose_json` |
+| `return_timestamps` | `true` adds `segments` to `json` |
+| `temperature` | Accepted for compatibility, has no effect |
 
 ```bash
 curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F file=@audio.mp3 \
-  -F model=tinyasr
+  -F model=tinyasr \
+  -F language=en \
+  -F response_format=srt
 ```
 
-An unknown `model` value does **not** error — it falls back to the default model
-with a warning in the log. This keeps OpenAI SDK clients (which send
-`model=whisper-1`) and the bundled UI working unchanged.
+Errors have the OpenAI shape: `{"error": {"message", "type", "param", "code"}}`.
 
 ### Transcribe asynchronously
 
@@ -229,6 +206,8 @@ Response:
 {"task_id": "abc123..."}
 ```
 
+The fields are the same. Tasks are kept in memory: a restart loses them.
+
 ### Get async task status
 
 ```bash
@@ -240,17 +219,7 @@ Response when completed:
 {"task_id": "abc123...", "status": "completed", "result": {...}}
 ```
 
-Possible statuses: `pending`, `completed`, `failed`.
-
-### Request with additional parameters
-
-```bash
-curl -X POST http://localhost:5042/v1/audio/transcriptions \
-  -F file=@audio.mp3 \
-  -F model=tinyasr \
-  -F language=en \
-  -F return_timestamps=true
-```
+Possible statuses: `pending`, `running`, `completed`, `failed`. A finished task is kept for an hour.
 
 ## Speakers and emotion
 
@@ -265,6 +234,8 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F "include[]=emotion"
 ```
 
+- Models with speakers accept `json`, `text` and `diarized_json`. In the first two the text is split into turns such as
+  `[00:12–00:15] Говорящий 2: ...`.
 - `num_speakers`, `min_speakers`, `max_speakers` (1 to 50) are optional limits on the number of speakers.
 - `include[]=emotion` (or `include=emotion`) adds the emotion of each turn. Without it the answer has no
   `emotion` fields.
@@ -310,9 +281,22 @@ Treat it as a hint, not as a fact about the speaker:
 
 Other values of `include` are ignored.
 
-### Turning emotion on
+### Turning speakers and emotion on
 
-Add this section to `config.json`. It needs an enabled `speakers` section; without `emotion` nothing extra is loaded.
+Speakers need the weights of pyannote community-1 in a local folder. `models` maps a new name to the model that recognizes the words;
+longer recordings than `max_audio_hours` get 400.
+
+```json
+"speakers": {
+  "enabled": true,
+  "weights_path": "/path/to/pyannote-community-1",
+  "device_id": 0,
+  "max_audio_hours": 3,
+  "models": { "gigaam-speakers": "gigaam" }
+}
+```
+
+For emotion add the section below. It needs an enabled `speakers` section; without `emotion` nothing extra is loaded.
 
 ```json
 "emotion": { "enabled": true, "device_id": 1 }
@@ -323,7 +307,7 @@ is on, it keeps the emotions of the requests that asked for them, for the same `
 
 ## Response format
 
-### Without timestamps
+### `json`
 
 ```json
 {
@@ -334,7 +318,7 @@ is on, it keeps the emotions of the requests that asked for them, for the same `
 }
 ```
 
-### With timestamps
+### With `return_timestamps=true`
 
 ```json
 {
@@ -357,14 +341,11 @@ is on, it keeps the emotions of the requests that asked for them, for the same `
 }
 ```
 
-## Advanced usage
+## Other details
 
-### Hardware acceleration
+### Device
 
-The service automatically selects the best available compute device:
-- CUDA GPU (device index configured via `device_id` in `config.json`)
-- Apple Silicon MPS (for Mac with M1/M2/M3 chips)
-- CPU (fallback)
+The service takes a CUDA GPU (`device_id`), else Apple Silicon MPS, else the CPU. TinyASR always runs on the CPU.
 
 ### Transcription history
 
@@ -375,10 +356,6 @@ history/
     └── timestamp_filename_xxxx.json
 ```
 
-## Troubleshooting
+## Development
 
-### Audio processing issues
-
-If you encounter audio processing errors:
-- Ensure that FFmpeg is installed on your system
-- Check that the audio file is not corrupted
+Code layout: `CLAUDE.md`. Tests: `.claude/rules/testing.md`.

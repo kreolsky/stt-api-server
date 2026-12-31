@@ -12,14 +12,14 @@ intake, auto-lessons. Other rule files point here — they do not restate.
 | Size | Criteria | Sequence |
 |------|----------|----------|
 | **S** Quick fix | single-concern, ≤2 files, no new endpoint | implement → verify |
-| **M** Feature | multi-file, new endpoint / new audio source / new transcriber | scope → implement → `/review` → commit |
+| **M** Feature | multi-file, new endpoint / new response format / new backend | scope → implement → `/review` → commit |
 | **L** Epic | new subsystem, cross-cutting, 8+ files | scope → plan → plan review → implement → `/review` → commit |
 
 Output the size explicitly at the start of M/L work: `━━━ SCOPE: [S/M/L] ━━━` + one-line task.
 
 **Model choice is a separate axis from size.** Volume (how many files) is decomposable —
 any model handles a big flat change step by step. What is not decomposable is how much
-must be held simultaneously: an `INVARIANT:` on the path, the concurrency semaphore, the
+must be held simultaneously: an `INVARIANT:` on the path, the engine queues, the
 audio pipeline ordering, or a device-placement decision. Any of those → Opus regardless of
 file count. Pure volume without invariants → Sonnet. Mechanical/cosmetic → Haiku.
 
@@ -45,13 +45,13 @@ the new session.
 Self-initiate `/review` — never wait to be asked, never auto-fix. Trigger when ANY holds:
 
 - 3+ files changed (`git diff --stat`).
-- New module / endpoint / transcriber backend.
+- New module / endpoint / backend.
 - User says "готово", "done", "push", or asks for a commit.
 
 Flow: finish work → `/review` → present findings + fix plan → wait for approval → then fix.
 
-**Acceptance is reality-facing.** Our entire test suite is mock-based, so a green run proves
-the mocks agree with themselves — it says nothing about transcription. For any change with a
+**Acceptance is reality-facing.** Our test suite has no real model, so a green run proves
+the stubs agree with themselves — it says nothing about transcription. For any change with a
 runtime surface, "done" additionally requires driving the affected flow for real (a request
 against the running service) and quoting the observed output verbatim. Exempt: diffs touching
 only docs/config/tests with no runtime surface — state the exemption explicitly.
@@ -108,8 +108,8 @@ On any bug report, in this order:
 - **Branch freshness**: the SessionStart hook prints whether `dev` is behind origin — rebase
   if it fired. Mid-session, re-check with `git fetch origin && git log HEAD..origin/dev --oneline`.
 - **Impact assessment**: ask how a change affects the rest of the project before implementing.
-- **Observe before patch**: for timing/concurrency bugs (async tasks, the transcription
-  semaphore, model loading), instrument and reproduce BEFORE writing a fix. Code analysis
+- **Observe before patch**: for timing/concurrency bugs (async tasks, engine
+  queues, model loading), instrument and reproduce BEFORE writing a fix. Code analysis
   alone yields plausible-but-wrong hypotheses.
 - **Name the class on the 2nd fix**: before writing fix #2 for a symptom that rhymes with fix
   #1 in the same area, write one sentence — "the general class of inputs that breaks here is
@@ -132,7 +132,7 @@ session: quote the observation, then the rule it yields. No evidence → propose
 Write `lessons/YYYY-MM-DD-short-slug.md` when ANY holds:
 
 - 3+ fix iterations on the same issue category.
-- A new architectural pattern established (a new backend, a new audio source type).
+- A new architectural pattern established (a new backend, a new engine).
 - A non-obvious workflow optimization discovered.
 
 Structure: What happened · Root cause · Actionable rule · Code example (wrong vs right).

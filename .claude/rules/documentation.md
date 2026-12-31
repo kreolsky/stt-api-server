@@ -19,9 +19,8 @@ Two markers only — no `SYSTEM:`/`DEBT:`/`ARCH:` ledgers, no CI gates. At 20 so
 * **`WHY: <reason>`** — a non-obvious implementation choice: a library workaround, a lazy
   import, an ffmpeg flag that looks redundant but is not.
 
-Natural homes here: the concurrency semaphore in `transcription_service.py`, the audio
-pipeline ordering in `processor.py`, the lazy `discover_transcribers()` import, the
-device-fallback chain (CUDA → MPS → CPU), and the `gigaam_patches.py` crash-on-failure choice.
+Natural homes here: the lifetime of temp files in `pipeline.py`, the `ffmpeg` whitelists in `audio.py`,
+the child process in `speakers/worker.py`, cuDNN in `backends/gigaam.py`, the shutdown order in `server.py`.
 
 **Applied to new and touched code only.** No retro-conversion sweep — that would violate the
 surgical-change rule in `coding-constraints.md`.
@@ -29,7 +28,7 @@ surgical-change rule in `coding-constraints.md`.
 ## Single home for contracts
 
 A contract lives in ONE place — the marker on the load-bearing line. Rules files and lessons
-REFERENCE it (`see INVARIANT in app/core/transcription_service.py`), never restate it: a
+REFERENCE it (`see INVARIANT in app/pipeline.py`), never restate it: a
 copied contract drifts from the code silently.
 
 ## Docstrings

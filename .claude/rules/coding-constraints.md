@@ -8,7 +8,7 @@ alwaysApply: true
 * No over-engineering, no redundant abstractions. Simplest tool for the job.
 * No nested conditional chains. Use lookup dictionaries and early returns.
 * Crash on missing configs/dependencies. No default values for critical data
-  (`model_path`, `language`). A wrong-but-plausible default is worse than a startup crash.
+  (`model_path`, `variant`). A wrong-but-plausible default is worse than a startup crash.
 * Semantic naming and strict type hints mandatory.
 * Extract shared utilities only for genuinely reusable operations.
 * Code comments and docstrings in **Russian** (project convention). Rules, plans, and commit
@@ -28,13 +28,13 @@ keep. Never assume the divergence is accidental — in audio processing it usual
 
 ## Read the entry file — don't infer a contract from one symbol
 
-Before building ON or NEXT TO an existing mechanism (the transcriber registry, the audio
-pipeline, async tasks, the validator), READ its module docstring and the protocol it
+Before building ON or NEXT TO an existing mechanism (the backend contract, the audio
+decoder, engines, async tasks), READ its module docstring and the protocol it
 implements. Do NOT reconstruct its contract from a single signal — one regex, one type, one
 call site. A particular signal describes an edge case or a legacy tolerance, not the canon.
 
-Concretely: `app/core/base.py` is a `runtime_checkable` **Protocol**, not a base class.
-Reading one transcriber and copying its `__init__` teaches you that file's habits, not the
+Concretely: `app/backends/base.py` is a **Protocol**, not a base class.
+Reading one backend and copying its `__init__` teaches you that file's habits, not the
 contract. The contract is the Protocol.
 
 This is the design analog of "observe before patch": there, reproduce before patching; here,
@@ -47,9 +47,9 @@ After generating or modifying >20 lines, verify:
 
 * every `import` references a real module/export;
 * every call matches a real signature;
-* every config key you read is actually produced by `load_config()` in `app/core/config.py`;
+* every config key you read is a field of `ServiceConfig` or its sections in `app/config.py`;
 * new dependencies are in `requirements.txt`;
-* any endpoint you reference from a client actually exists in `app/routes.py`.
+* any endpoint you reference from a client actually exists in `app/api/routes.py`.
 
 If unsure whether an API exists, grep before using it. Then verify with `ruff check app/`
 and the test commands in `testing.md`.

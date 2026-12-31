@@ -12,7 +12,7 @@ edit). One concept = one file; pointers, not restatement.
   auto-lessons. *Single source of truth for the process.*
 - **`coding-constraints.md`** — stdlib preference, no over-engineering, crash-on-missing-config,
   surgical changes, read-the-entry-file, anti-mirage validation.
-- **`testing.md`** — where tests run (orange, over ssh) and why a green run is not evidence.
+- **`testing.md`** — where tests run (a throwaway container on orange, or the Mac without torch) and why a green run is not evidence.
 - **`documentation.md`** — `INVARIANT:`+`Why:` and `WHY:` markers, doc tiers, decision pinning.
 - **`git-strategy.md`** — S/M straight to `dev`, branch only for L, pre-merge audit,
   `dev→main` only on explicit request.
@@ -21,9 +21,9 @@ edit). One concept = one file; pointers, not restatement.
 
 | Trigger (files you are about to touch) | Read first |
 |---|---|
-| `app/audio/**` | `audio.md` — ffmpeg return codes, temp files, format trap |
-| `app/routes.py`, `app/infrastructure/validation.py` | `api.md` — route rules, OpenAI contract, validation |
-| `app/core/**` | `transcribers.md` — registry/Protocol, adding a backend, concurrency, device fallback |
+| `app/audio.py` | `audio.md` — ffmpeg, refused input, temp files, new formats |
+| `app/api/**`, `app/{main,pipeline,tasks,history,log}.py` | `api.md` — route rules, OpenAI contract, errors, async tasks |
+| `app/backends/**`, `app/speakers/**`, `app/{config,catalog,engine,transcript}.py` | `transcribers.md` — backend contract, engines, speakers, devices |
 
 ## Skills (invoke via `/command`)
 
@@ -56,12 +56,12 @@ edit). One concept = one file; pointers, not restatement.
   in `.claude/settings.json`. After a change run `--self-test`, then probe live: `echo "<trigger>"`
   must be refused. A hook nobody has seen refuse is prose: a dead one looks just like a quiet one.
   Guards match command text, so a quoted trigger is refused too; put such text in a file.
-- **Tests**: on orange over ssh — see `testing.md`.
+- **Tests**: see `testing.md`.
 
 ## Environment facts
 
 - Prod: host `orange` (10.10.1.20), Docker Compose, container `whisper-api-whisper-api-1`,
   port 5042, config `config.orange.json`. `ssh orange` (user `serge`) is enough, root is not needed.
-- The systemd unit `whisper.service` is legacy and disabled. Never start or restart it: it would
-  launch a second copy with `config.json` on the occupied port.
+- The systemd unit `whisper.service` is legacy and disabled. Never start or restart it: its conda
+  environment lacks the packages of the current code.
 - Never edit `config.json` on the server — it legitimately differs from the local copy.

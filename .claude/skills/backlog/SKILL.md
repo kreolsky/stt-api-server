@@ -21,7 +21,7 @@ to measure, the baseline, and what result closes it.
 2. For each line, check the cited `file:line` / grep still resolves. Gone ⇒ delete the line
    (the defect left with the code) and say which.
 3. Lines with a return date: due ⇒ list them first; not due ⇒ mention the date, do not recommend.
-4. Group the rest by area: `app/core`, `app/audio`, `app/infrastructure` + routes, deploy,
+4. Group the rest by area: `app/api`, `app/backends`, `app/speakers`, the rest of `app/`, deploy,
    process.
 5. Recommend the top 3 as user scenarios or concrete defects, each with a size S/M/L and the
    one-line reason it ranks there. A product question is brought to the user with a

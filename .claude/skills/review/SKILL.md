@@ -27,7 +27,7 @@ Tests:       [PASS / FAIL / NOT RUN — why]
 Acceptance:  [PASS — live evidence quoted / VIOLATION — no live run / EXEMPT — no runtime surface]
 ```
 
-`Acceptance` per `workflow.md`: our suite is entirely mock-based, so for any change with a
+`Acceptance` per `workflow.md`: our suite has no real model, so for any change with a
 runtime surface "done" requires a real request against the running service with the output
 quoted verbatim. Diffs touching only docs/config/tests are EXEMPT — say so explicitly.
 
@@ -37,8 +37,8 @@ quoted verbatim. Diffs touching only docs/config/tests are EXEMPT — say so exp
 2. Full `git diff` — look for:
    - incomplete guards (an error path that logs but continues);
    - `subprocess.run` without checked return code (`rules-scoped/audio.md`);
-   - temp files created outside `create_temp_file()` or missing from cleanup;
-   - duplicated literals (format lists, MIME types, size limits) that should be one constant;
+   - temp files created outside the request folder of `Pipeline` (`rules-scoped/audio.md`);
+   - duplicated literals (format lists, limits) that should be one constant;
    - leftover debug logging / commented-out code;
    - changed response shape on `/v1/*` — an OpenAI-contract break (`rules-scoped/api.md`).
 3. Grep old names after any rename.

@@ -1,6 +1,6 @@
 # Service layer v2: new Python shell, existing GigaAM and TinyASR adapters
 
-**Date:** 2026-12-30 · **Status:** phases 0-5 done, prod runs the new service, next: the one-day check, then phase 6 · **Size:** L, branch `feat/service-layer` from `dev`
+**Date:** 2026-12-30 · **Status:** phases 0-5 done, prod runs the new service, phase 6 (documentation) done 2026-12-31, left: the one-day check · **Size:** L, branch `feat/service-layer` from `dev`
 
 ## Start here (new session)
 
@@ -474,3 +474,6 @@ Decode tests use real `ffmpeg` and generated files.
     `docker compose up -d --no-build`. The routers stay as they are.
   - Not proven: a day of real traffic, memory growth, long files on prod, what formats the unchecked clients send.
   - **Next:** the one-day check (`plans/BACKLOG.md`), then phase 6.
+- 2026-12-31 · **Phase 6 done**, before the one-day check, on the user's word: `CLAUDE.md`, `RULES.md`, `README.md`, the rules, the scoped rules
+  and the skills describe the new code. Tests in a throwaway container from `whisper-api:latest`: 171 passed. Not run: the image build in
+  `/deploy` (rewritten from `plans/speakers-in-service.md`).

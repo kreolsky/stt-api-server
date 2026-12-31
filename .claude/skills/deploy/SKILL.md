@@ -9,7 +9,7 @@ description: >
 
 # deploy: Деплой STT API на сервер Orange
 
-## Инфраструктура (проверено 2026-12-24)
+## Инфраструктура (проверено 2026-12-31)
 
 **Хост:** `orange` (10.10.1.20) -- bare metal, 2× NVIDIA RTX 3090
 **Путь на сервере:** `/home/text-generation/servers/whisper-api`
@@ -19,7 +19,7 @@ description: >
 отвечает, это ещё не значит, что лежит сервис, -- проверять прямой адрес.
 
 Код примонтирован (`.:/app`): после `git pull` нужен только рестарт. Пересборка нужна при
-изменении `requirements.txt` или `Dockerfile`.
+изменении `requirements*.txt`, `constraints.txt` или `Dockerfile`.
 
 ## Доступ
 
@@ -35,8 +35,9 @@ description: >
 - **`config.json` на сервере не трогать.** Прод читает `config.orange.json`; он меняется
   через git, как код.
 - **`whisper.service` не запускать и не перезапускать.** Это отключённый systemd-юнит,
-  прежний рантайм. Он поднимет вторую копию с `config.json` на занятом порту.
-- **Рестарт прерывает текущие запросы** и теряет задачи `/async`. Модели грузятся ~20-30 сек.
+  прежний рантайм; в его conda-окружении нет пакетов нынешнего кода.
+- **Рестарт отклоняет запросы в очереди** (503) и теряет задачи `/async`; начатые распознавания дорабатывают, но не дольше
+  `shutdown_timeout_s`. Модели грузятся ~20-30 сек.
 - **После деплоя** -- health И реальная транскрибация, ответ процитировать.
 
 ## Процедуры
@@ -55,8 +56,21 @@ curl -s http://10.10.1.20:5042/health
 
 ### 2. Деплой с обновлением зависимостей
 
+Образ собирает сборщик `stt` (контейнер `stt-buildkitd`): в его кэше лежит слой torch, обычный `docker compose --build`
+скачал бы его заново. Собирать в чистой копии нужного коммита и под новым тегом, чтобы не затереть работающий образ;
+при обрыве загрузки повторить:
+
 ```bash
-ssh orange "cd /home/text-generation/servers/whisper-api && git pull --ff-only && docker compose up -d --build"
+docker buildx build --builder stt --progress=plain --load -t stt-api-server:<дата> .
+```
+
+Проверить образ (процедура 8 с этим тегом), затем на сервере:
+
+```bash
+cd /home/text-generation/servers/whisper-api && git pull --ff-only
+docker tag whisper-api:latest whisper-api:pre-<дата>      # для отката
+docker tag stt-api-server:<дата> whisper-api:latest
+docker compose up -d --no-build
 ```
 
 ### 3. Только рестарт
@@ -98,7 +112,8 @@ curl -s -X POST http://10.10.1.20:5042/v1/audio/transcriptions \
 git revert <commit> && git push origin dev     # локально
 ```
 
-Затем процедура 1.
+Затем процедура 1. Если менялся образ, до рестарта вернуть и его: `docker tag whisper-api:pre-<дата> whisper-api:latest`, а
+вместо рестарта `docker compose up -d --no-build`.
 
 ### 8. Прогон тестов на сервере
 

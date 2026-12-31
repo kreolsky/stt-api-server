@@ -26,7 +26,7 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              count: all                                               # gigaam на GPU 0; GPU 1 — для моделей с device_id 1, сейчас они не загружены
+              count: all                                               # gigaam на GPU 0; говорящие и эмоции на GPU 1
               capabilities: [gpu]
 
 volumes:

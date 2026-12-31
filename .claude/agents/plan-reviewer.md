@@ -35,7 +35,7 @@ Look especially for:
 - every allowlist, fallback and name lookup: where does what it does NOT match end up?
 - order and lifetime: temp files, locks, the queue, shutdown, a client that leaves early;
 - a changed response shape on `/v1/*` with an existing consumer;
-- a check cited as proof that does not prove the claim (the test suite is mock-based);
+- a check cited as proof that does not prove the claim (the test suite has no real model);
 - a phase that claims to end in a working state but cannot;
 - a stale premise, or a `file:line` that does not resolve.
 

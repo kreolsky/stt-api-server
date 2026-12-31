@@ -1,64 +1,48 @@
-# Transcriber backends — read before editing `app/core/**`
+# Backends, engines, speakers — read before editing `app/{backends,speakers}/**` or `app/{config,catalog,engine,transcript}.py`
 
-## The registry contract
+## The backend contract
 
-`app/core/base.py` defines `Transcriber` as a `runtime_checkable` **Protocol**, not a base
-class. Backends conform structurally — they do not inherit. Reading one existing transcriber
-and copying its `__init__` teaches you that file's habits; the Protocol is the contract.
-
-Required surface: the `is_ready` property and `transcribe(audio_path, return_timestamps=None,
-language=None, temperature=None, prompt=None, **kwargs) -> Union[str, Dict]`.
+`app/backends/base.py` defines `Backend` as a **Protocol**, not a base class: backends conform structurally, they do not
+inherit. Reading one backend teaches you that file's habits; the Protocol and its docstrings are the contract.
 
 ## Adding a backend
 
-One new file, `app/core/<name>_transcriber.py`, with `@register_model("<name>")`. That is all:
+One file, `app/backends/<name>.py`, that publishes its class as `BACKEND`, and an entry with `"backend": "<name>"` in `engines`
+of the config. `catalog.py` imports it by name; there is no list to update.
 
-* `discover_transcribers()` auto-imports every `*_transcriber.py` in `app/core/` — no
-  registration list to update, no factory to edit, no config-loader change.
-* Registering a name twice **raises**. If a module gets imported by two paths, you get a
-  startup crash, not a silent overwrite.
-* Discovery is **lazy** — called from `create_transcriber()`, not at package import. That is
-  why importing `app.core` does not pull in torch, and why the test suite can touch the
-  registry cheaply. Do not move it to module scope: it would drag torch into every import
-  and slow startup for no gain.
+* **Heavy imports only in the constructor.** The config of every engine is checked, disabled ones too, so the module is imported
+  on hosts without its libraries, and the tests run without torch.
+* Check `settings` with `check_keys` / `check_type` before loading weights, and raise `ConfigError`.
+* Return a `Transcript`. Times are seconds rounded to whole milliseconds, through `ms_to_seconds()`. `segments=None` when the
+  model makes none; `words` only when asked.
+* A model used by `speakers.models` must return `words`: turns are assembled from them.
+* Over a native library (`tinyasr.py`): load the `.so` in the constructor, declare `restype`/`argtypes` for every function used, and
+  pin the library commit in the `Dockerfile`.
 
-A backend over a native library (`tinyasr_transcriber.py`) loads the `.so` in the constructor, not at
-module import: discovery imports every backend, including on hosts without the library. Declare
-`restype`/`argtypes` for every function used, and pin the library commit in the `Dockerfile`.
+A new family of names also gets an owner in `_MODEL_OWNERS` (`app/api/routes.py`).
 
-Add the model's config section under `models.<name>` in `config.json`; `load_config()` warns
-(does not crash) when the section for the active `model_type` is missing.
+## Concurrency
 
-## Concurrency — two mechanisms, know which is which
+Each `Engine` has one thread and runs jobs one at a time, in order; this is the only limit on parallel model work. Two
+engines may share a GPU. A full queue (`max_queue`) gives 503. Waiting jobs can be cancelled, started ones cannot.
 
-* Each transcriber holds `threading.Semaphore(max_concurrent)` around inference. **This is
-  the only limit on parallel GPU work.**
-* `TranscriptionService.transcribe()` adds a **timeout only** — `threading.Thread` +
-  `Event.wait(timeout)`, returning 504 on expiry. It deliberately does NOT use a
-  `ThreadPoolExecutor`: a pool of 1 would have made the semaphore meaningless (this was a
-  real bug, removed on purpose).
+The emotion job waits for the other two jobs of its request inside its own thread: see the WHY in `EmotionRating._rate()`. Never
+make those engines wait for emotion, it would deadlock.
 
-Consequence to respect: on timeout the worker thread is a **daemon and keeps running** — the
-GPU stays busy and the semaphore slot stays held after the client got its 504. Raising the
-timeout, adding retries, or "just" cancelling the request all interact with this. Do not
-change one side without the other.
+## Speakers and emotion
+
+* Diarization runs in a child process because of cuDNN: INVARIANTs in `app/speakers/worker.py` and
+  `app/backends/gigaam.py`. Do not move pyannote into the service process, and do not turn cuDNN on there.
+* `worker.py` and `assembly.py` must import without torch.
+* A failure of speakers or emotion at the start disables only that feature.
 
 ## Device placement
 
-`_get_device()` falls back CUDA → MPS → CPU, honoring `models.<name>.device_id` for CUDA,
-with warnings when `device_id` is not an int or exceeds `torch.cuda.device_count()`. It
-degrades rather than crashes — deliberately, so a config typo does not take the service down.
-
-When touching this: MPS is the dev machine's path and CUDA is prod's, so a change verified
-locally has, by construction, not been verified on the path that matters. Verify on orange.
+`resolve_device()` (`app/backends/device.py`) falls back CUDA -> MPS -> CPU, and to `cuda:0` with a warning when `device_id` is out of
+range. The dev machine takes the MPS path and prod the CUDA one, so a change verified locally has not been
+verified on the path that matters. Verify on orange.
 
 ## Library patches
 
-`gigaam_patches.py` holds monkey-patches for the `gigaam` library as individual functions,
-called explicitly from `GigaAMTranscriber._load_model()`. A failing patch **crashes with a
-clear message** — that is intentional: it means the installed library version no longer
-matches what the patch assumes, and silently continuing would produce wrong transcriptions
-rather than an error. Never wrap these in a bare `except`.
-
-Keep patches isolated in that module. A monkey-patch inlined into the transcriber becomes
-invisible to the next person debugging a library version bump.
+`_patch_load_audio()` in `gigaam.py` replaces `load_audio` of the `gigaam` library. A mismatch **crashes the load** on purpose:
+the installed version is not the one the patch was written for. Never wrap it in a bare `except`.
