@@ -280,3 +280,6 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
 - 2026-12-30 · **Step 8 done**, 19:47 UTC, on the user's word: `stt/gigaam/speakers` → `transcriber`. Backup: `config/.backups/models.yaml.20261230-194737-speakers-service`. Both Lore keys: 200 in about 0.4 s on 60 s of audio, seen in the
   prod log; the pilot got nothing. Not checked: a recording sent from Lore itself.
 - **Next: step 9** after a few days, on the user's word. The one-day memory check is in `plans/BACKLOG.md`. The stand `stt-speakers-new-1` is stopped, not removed, at the user's request; `docker start stt-speakers-new-1` brings it back.
+- 2026-12-31 · **Pilot stopped, not removed**, on the user's word: only the service on 5042 stays. Before that: no requests to the pilot since step 8, no router model points at it.
+  `docker stop gigaam-speakers` (exit code 137: it did not finish within 10 s). GPU 1: 17793 -> 15274 MiB. Then `rec1.m4a` on 5042 with `include[]=emotion`: 200 in 6.4 s, 69 segments, 11 speakers, 61 rated, segments equal to the saved answer.
+  Rollback of step 8 now needs `docker start gigaam-speakers` first. **Left of step 9:** the container, its images, `~/gigaam-speakers`, the provider `transcriber-speakers`, `pilots/gigaam-speakers/`.
