@@ -32,7 +32,7 @@ All code is in `app/`:
 | `backends/` | `base.py` is the contract, then one file per backend |
 | `speakers/` | diarization in a child process, assembly of turns, emotion |
 | `tasks.py`, `history.py`, `log.py` | async task state, saved results, logs |
-| `static/index.html` | the web client |
+| `static/` | the web client: `index.html`, `app.js` (page), `api.js` (requests), `style.css`; no build step |
 
 * **Request flow**: form -> `Catalog.resolve()` -> `Pipeline.submit()` (copy, decode to PCM, queue in the engines) ->
   `Pipeline.wait()` -> `render()` -> history -> response.

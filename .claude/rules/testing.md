@@ -28,7 +28,7 @@ On the Mac, before a push (needs `ffmpeg`; a venv outside the repo):
 ```bash
 python3.12 -m venv <venv>
 <venv>/bin/pip install pytest httpx numpy fastapi==0.170.5 uvicorn==0.58.0 python-multipart==0.0.37
-<venv>/bin/python -m pytest tests -q     # 181 passed, 6 skipped: no torch
+<venv>/bin/python -m pytest tests -q     # 182 passed, 6 skipped: no torch
 ruff check app/                          # lint
 ruff format --check app/                 # formatting (the hook normally handles this)
 ```

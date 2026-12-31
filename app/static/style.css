@@ -1,0 +1,79 @@
+body {
+    max-width: 720px;
+    margin: 2rem auto;
+    padding: 0 1rem;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #333;
+}
+
+h1 {
+    font-size: 1.4rem;
+}
+
+.toolbar,
+summary,
+.actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.drop {
+    display: block;
+    margin: 1rem 0;
+    padding: 2.5rem 1rem;
+    border: 2px dashed #aaa;
+    text-align: center;
+    cursor: pointer;
+}
+
+.drop.over,
+.drop:focus-within {
+    border-color: #3498db;
+    background: #f0f7fc;
+}
+
+/* WHY: не display: none — иначе поле не получит фокус с клавиатуры. */
+.drop input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+details {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid #ddd;
+}
+
+summary {
+    cursor: pointer;
+}
+
+.name {
+    overflow-wrap: anywhere;
+}
+
+.status {
+    flex-shrink: 0;
+    color: #777;
+}
+
+.failed .status {
+    color: #c0392b;
+}
+
+textarea {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.5rem;
+    font: inherit;
+    resize: vertical;
+}
+
+.actions {
+    justify-content: flex-start;
+}
+
+[hidden] {
+    display: none;
+}

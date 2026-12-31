@@ -2,9 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .api.errors import describe, install_error_handlers
@@ -17,6 +19,7 @@ from .pipeline import Pipeline
 from .tasks import TaskStore
 
 _MIB = 1024 * 1024
+_STATIC = Path(__file__).parent / "static"
 
 
 class BodyLimitMiddleware:
@@ -67,6 +70,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
     app = FastAPI(lifespan=lifespan, openapi_url=None)
     app.state.pipeline = pipeline
     app.include_router(create_router(config, catalog, pipeline, tasks))
+    app.mount("/static", StaticFiles(directory=_STATIC))
     install_error_handlers(app)
     # Последний добавленный — внешний.
     app.add_middleware(BodyLimitMiddleware, max_file_mb=config.max_file_size_mb)

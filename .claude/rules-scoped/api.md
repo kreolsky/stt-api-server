@@ -9,7 +9,7 @@
   FastAPI would refuse a wrong value for ordinary models too.
 * A new response format = a value in `ResponseFormat` and a function in `_RENDERERS` (`app/api/formats.py`).
 
-Current surface: `/`, `/health`, `/v1/models`, `/v1/models/{model_id}`, `/v1/audio/transcriptions` (+ `/async`),
+Current surface: `/`, `/static/*` (web client), `/health`, `/v1/models`, `/v1/models/{model_id}`, `/v1/audio/transcriptions` (+ `/async`),
 `/v1/tasks/{task_id}`.
 
 ## OpenAI compatibility is a contract, not a nicety

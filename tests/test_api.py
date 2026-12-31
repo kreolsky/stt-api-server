@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -246,6 +247,26 @@ def test_info_endpoints(start):
     page = client.get("/", headers={"Origin": "http://other"})
     assert "<html" in page.text
     assert page.headers["access-control-allow-origin"] == "*"
+
+
+def test_web_client_files_are_served(start):
+    client = start()
+    page = client.get("/")
+    assert page.headers["content-type"].startswith("text/html")
+    links = re.findall(r'(?:src|href)="(static/[^"]+)"', page.text)
+    served = {link: client.get(f"/{link}") for link in links}
+    for link, response in list(served.items()):
+        for name in re.findall(r"from '\./([^']+)'", response.text):
+            served[f"static/{name}"] = client.get(f"/static/{name}")
+    root = Path(__file__).parent.parent / "app" / "static"
+    assert set(served) == {f"static/{p.name}" for p in root.iterdir()} - {"static/index.html"}
+    # Браузер не выполнит модуль, отданный с другим типом.
+    types = {".js": "text/javascript", ".css": "text/css"}
+    for link, response in served.items():
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(types[Path(link).suffix])
+    assert client.get("/static/nope.js").json()["error"]["type"] == "invalid_request_error"
+    assert client.get("/static/%2e%2e/main.py").status_code == 404
 
 
 def test_async(start, wav):
