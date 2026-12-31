@@ -60,11 +60,11 @@ class EmotionRating:
     ) -> Future[list[Utterance]]:
         """Ставит оценку в очередь; recognition и diarization — задания того же запроса, уже принятые движками."""
         work = partial(self._rate, pcm, recognition, diarization)
-        return self.engine.submit(Job(request_id, model, work, pcm.duration, decode_seconds))
+        after = (recognition, diarization)
+        return self.engine.submit(Job(request_id, model, work, pcm.duration, decode_seconds, after))
 
     def _rate(self, pcm: PcmFile, recognition: Future[Transcript], diarization: Future[list[Turn]]) -> list[Utterance]:
-        # WHY: ждём прямо в потоке движка: так файл, отмена, очередь и остановка работают как у остальных заданий.
-        # Ожидание конечно: другие движки этот не ждут, а отменённое или отклонённое задание сразу бросит исключение.
+        """Вызывается, когда оба задания уже закончились, см. Job.after."""
         return self.rater.rate(pcm, build_utterances(recognition.result().words, diarization.result()))
 
 

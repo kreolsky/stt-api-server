@@ -5,7 +5,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from concurrent.futures import Future
+from concurrent.futures import CancelledError, Future
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,15 +22,34 @@ class EngineStoppedError(RuntimeError):
 
 @dataclass(frozen=True, eq=False)
 class Job[T]:
-    """work — вызов модели, выполняется в потоке движка; duration — длина аудио в секундах, для журнала."""
+    """
+    work — вызов модели, выполняется в потоке движка; duration — длина аудио в секундах, для журнала.
+
+    after — задания других движков, которые должны закончиться до work; если одно из них не удалось, work не вызывается.
+    """
 
     request_id: str
     model: str
     work: Callable[[], T]
     duration: float
     decode_seconds: float
+    after: tuple[Future[Any], ...] = ()
     future: Future[T] = field(default_factory=Future)
     queued_at: float = field(default_factory=time.monotonic)
+
+
+def _first_failure(futures: tuple[Future[Any], ...]) -> BaseException | None:
+    """Ждёт задания по порядку; исключение первого неудачного или отменённого, None — все удались."""
+    for future in futures:
+        # WHY: не futures.wait() — он не видит отмену ждущего задания и завис бы навсегда. exception() при отмене
+        # бросает CancelledError; выйдя из _run, она остановила бы единственный поток движка.
+        try:
+            error = future.exception()
+        except CancelledError as e:
+            error = e
+        if error is not None:
+            return error
+    return None
 
 
 class Engine:
@@ -107,7 +126,21 @@ class Engine:
                 self._run(job)
 
     def _run(self, job: Job[Any]) -> None:
-        started_at = self._started_at = time.monotonic()
+        taken_at = self._started_at = time.monotonic()
+        # WHY: ждём прямо в потоке движка: так файл, отмена, очередь и остановка работают как у остальных заданий.
+        # Ожидание конечно: другие движки этот не ждут, а отменённое или отклонённое задание сразу даёт исключение.
+        if (failure := _first_failure(job.after)) is not None:
+            self._started_at = None
+            logger.info(
+                "Запрос %s: движок %s, модель %s, не выполнялось: другое задание запроса отменено или не удалось",
+                job.request_id,
+                self.name,
+                job.model,
+            )
+            job.future.set_exception(failure)
+            return
+
+        started_at = time.monotonic()
         result: Any = None
         error: Exception | None = None
         try:
@@ -118,13 +151,14 @@ class Engine:
         finished_at = time.monotonic()
         self._started_at = None
         logger.info(
-            "Запрос %s: движок %s, модель %s, аудио %.1f с, декодирование %.2f с, очередь %.2f с, выполнение %.2f с%s",
+            "Запрос %s: движок %s, модель %s, аудио %.1f с, декодирование %.2f с, очередь %.2f с,%s выполнение %.2f с%s",
             job.request_id,
             self.name,
             job.model,
             job.duration,
             job.decode_seconds,
-            started_at - job.queued_at,
+            taken_at - job.queued_at,
+            f" ожидание {started_at - taken_at:.2f} с," if job.after else "",
             finished_at - started_at,
             ", ошибка" if error else "",
         )

@@ -1,6 +1,10 @@
 """Очередь и рабочий поток движка. Работают без torch."""
 
+import logging
+import re
 import threading
+import time
+from concurrent.futures import CancelledError, Future
 from functools import partial
 from pathlib import Path
 
@@ -106,3 +110,56 @@ def test_stop_fails_waiting_and_finishes_running(engine, backend, job):
     assert first.result(5).text == "first"
     assert engine.join(5)
     assert backend.order == ["first"]
+
+
+def _submit_after(engine, *after):
+    """Задание, которое ждёт after; calls — вызовы work."""
+    calls = []
+    return engine.submit(Job("r", "m", lambda: calls.append(1) or "готово", 1.0, 0.0, after)), calls
+
+
+def test_job_waits_for_others_and_logs_it_apart(engine, caplog):
+    caplog.set_level(logging.INFO, "app.engine")
+    first, second = Future(), Future()
+    waiting, calls = _submit_after(engine, first, second)
+    first.set_result(1)
+    time.sleep(0.3)
+    assert calls == [] and engine.running_seconds >= 0.2
+    second.set_result(2)
+    assert waiting.result(5) == "готово"
+    engine.submit(Job("plain", "m", lambda: None, 1.0, 0.0)).result(5)
+    dependent, plain = (record.getMessage() for record in caplog.records)
+    waited, worked = re.search(r"ожидание ([\d.]+) с, выполнение ([\d.]+) с", dependent).groups()
+    assert float(waited) >= 0.2 > float(worked)
+    assert "ожидание" not in plain
+
+
+def test_failed_dependency_skips_the_work(engine, caplog):
+    caplog.set_level(logging.INFO, "app.engine")
+    failed, error = Future(), ValueError("сбой другого движка")
+    failed.set_exception(error)
+    waiting, calls = _submit_after(engine, failed)
+    assert waiting.exception(5) is error
+    _assert_skipped_quietly(engine, calls, caplog)
+
+
+def test_dependency_cancelled_while_waiting_skips_the_work(engine, caplog):
+    caplog.set_level(logging.INFO, "app.engine")
+    done, cancelled = Future(), Future()
+    done.set_result(1)
+    waiting, calls = _submit_after(engine, done, cancelled)
+    while engine.running_seconds is None:
+        time.sleep(0.01)
+    # Без set_running_or_notify_cancel, как у ждущего задания, которое убрал _forget.
+    assert cancelled.cancel()
+    assert isinstance(waiting.exception(5), CancelledError)
+    _assert_skipped_quietly(engine, calls, caplog)
+
+
+def _assert_skipped_quietly(engine, calls, caplog):
+    assert calls == []
+    [record] = caplog.records
+    assert (record.levelno, record.exc_info) == (logging.INFO, None)
+    assert "другое задание запроса" in record.getMessage()
+    # Поток движка жив.
+    assert engine.submit(Job("next", "m", lambda: "жив", 1.0, 0.0)).result(5) == "жив"

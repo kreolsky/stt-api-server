@@ -26,7 +26,7 @@ A new family of names also gets an owner in `_MODEL_OWNERS` (`app/api/routes.py`
 Each `Engine` has one thread and runs jobs one at a time, in order; this is the only limit on parallel model work. Two
 engines may share a GPU. A full queue (`max_queue`) gives 503. Waiting jobs can be cancelled, started ones cannot.
 
-The emotion job waits for the other two jobs of its request inside its own thread: see the WHY in `EmotionRating._rate()`. Never
+The emotion job waits for the other two jobs of its request (`Job.after`) inside its own thread: see the WHY in `Engine._run()`. Never
 make those engines wait for emotion, it would deadlock.
 
 ## Speakers and emotion
