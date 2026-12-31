@@ -48,8 +48,7 @@
     "log_file": "logs/whisper_api.log",
     "request_logging": {
         "exclude_endpoints": [
-            "/health",
-            "/static"
+            "/health"
         ]
     }
 }

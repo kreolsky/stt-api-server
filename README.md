@@ -89,7 +89,7 @@ names it. A minimal config:
 | `enable_history` | true | Save results to `history/` |
 | `max_history_days` | 30 | Days to keep them, 0 keeps them forever |
 | `log_level`, `log_file` | `INFO`, `logs/whisper_api.log` | Logging |
-| `request_logging.exclude_endpoints` | `/health`, `/static` | Paths left out of the request log |
+| `request_logging.exclude_endpoints` | `/health` | Paths left out of the request log |
 
 ### Engines and models
 

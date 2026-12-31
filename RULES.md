@@ -43,7 +43,7 @@ edit). One concept = one file; pointers, not restatement.
 
 - `lessons/` — actionable rules extracted from real iterations (triggers in `workflow.md`).
   Flat folder, no index script. Each lesson's rule gets folded into the matching rules file.
-- `plans/` — implementation plans, in the shape of `plans/TEMPLATE.md`. `.kilo/plans/` holds only old ones.
+- `plans/` — implementation plans, in the shape of `plans/TEMPLATE.md`.
 - `plans/BACKLOG.md` — out-of-scope findings and deferred checks (format in its header);
   append a line instead of leaving a finding in chat. Triage: `/backlog`.
 

@@ -12,7 +12,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class RequestLoggingConfig:
-    exclude_endpoints: list[str] = field(default_factory=lambda: ["/health", "/static"])
+    exclude_endpoints: list[str] = field(default_factory=lambda: ["/health"])
 
 
 @dataclass(frozen=True)
