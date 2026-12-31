@@ -132,8 +132,8 @@ DER — доля времени с ошибкой определения гов�
 - **Как вызывать.** Адрес `/v1/audio/transcriptions`, модель `gigaam-speakers`, в роутере —
   `stt/gigaam/speakers`. Роутер передаёт `num_speakers`, `min_speakers`, `max_speakers`,
   а текстовый ответ на `response_format=text` отдаёт как есть.
-- **Ответ.** `diarized_json` (см. «API») или текст с репликами по говорящим; `srt` и `vtt` пока
-  не поддерживаются. Подробнее — в [README](../../README.md), раздел «Speakers and emotion».
+- **Ответ.** `diarized_json` (см. «API»), текст с репликами по говорящим или субтитры `srt`
+  и `vtt` с меткой говорящего. Подробнее — в [README](../../README.md), раздел «Speakers and emotion».
 
 **Пилот** — отдельный контейнер `gigaam-speakers` на GPU 1, порт 5053, со своими экземплярами
 GigaAM и pyannote. Остановлен 2026-12-31 по решению пользователя: остаётся один сервис.

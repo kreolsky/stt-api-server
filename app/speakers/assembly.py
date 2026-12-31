@@ -29,7 +29,7 @@ def build_utterances(words: list[Word], turns: list[Turn]) -> list[Utterance]:
     utterances = []
     for label, pairs in groupby(zip(labels, words), key=lambda pair: pair[0]):
         group = [word for _, word in pairs]
-        utterances.append(Utterance(numbers[label], group[0].start, group[-1].end, join_words(group)))
+        utterances.append(Utterance(numbers[label], group[0].start, group[-1].end, join_words(group), words=group))
     return utterances
 
 

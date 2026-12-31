@@ -6,7 +6,7 @@ from ..catalog import Model
 from .errors import ParameterError
 from .formats import OutputOptions
 
-_FORMATS = ("json", "text", "diarized_json")
+_FORMATS = ("json", "text", "diarized_json", "srt", "vtt")
 _COUNTS = ("num_speakers", "min_speakers", "max_speakers")
 _MAX_SPEAKERS = 50
 

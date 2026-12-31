@@ -1,7 +1,7 @@
 """Результат распознавания, общий для всех бэкендов, и сборка сегментов из слов."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 SENTENCE_END = re.compile(r"[.?!…][\"')»]*$")
 
@@ -32,6 +32,7 @@ class Utterance:
     Реплика; speaker — номер по порядку появления в тексте, с нуля.
 
     emotion — вероятности эмоций; None — их не запрашивали или реплика слишком короткая для оценки.
+    words — слова реплики, из них собираются субтитры; в сравнении реплик не участвуют.
     """
 
     speaker: int
@@ -39,6 +40,7 @@ class Utterance:
     end: float
     text: str
     emotion: dict[str, float] | None = None
+    words: list[Word] = field(default_factory=list, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

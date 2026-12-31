@@ -234,11 +234,13 @@ curl -X POST http://localhost:5042/v1/audio/transcriptions \
   -F "include[]=emotion"
 ```
 
-- Models with speakers accept `json`, `text` and `diarized_json`. In the first two the text is split into turns such as
-  `[00:12–00:15] Говорящий 2: ...`.
+- Models with speakers accept `json`, `text`, `diarized_json`, `srt` and `vtt`. In `json` and `text` the text is split into
+  turns such as `[00:12–00:15] Говорящий 2: ...`.
+- Every subtitle names its speaker, `Говорящий 2: ...` in `srt` and `<v Говорящий 2>...` in `vtt`, and never mixes the
+  words of two speakers.
 - `num_speakers`, `min_speakers`, `max_speakers` (1 to 50) are optional limits on the number of speakers.
-- `include[]=emotion` (or `include=emotion`) adds the emotion of each turn. Without it the answer has no
-  `emotion` fields.
+- `include[]=emotion` (or `include=emotion`) adds the emotion of each turn, only with `diarized_json`. Without it the
+  answer has no `emotion` fields.
 
 One segment of the answer:
 

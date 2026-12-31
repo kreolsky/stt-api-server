@@ -1,4 +1,4 @@
-"""Форматы ответа: json, text, verbose_json, srt, vtt, а для моделей с говорящими — json, text, diarized_json."""
+"""Форматы ответа: json, text, verbose_json, srt, vtt, а для моделей с говорящими — json, text, srt, vtt, diarized_json."""
 
 import html
 from collections.abc import Callable
@@ -82,9 +82,13 @@ def _plain_text(transcript: Transcript) -> str:
     if transcript.utterances is None:
         return transcript.text
     return "\n\n".join(
-        f"[{_short_clock(u.start)}–{_short_clock(u.end)}] Говорящий {u.speaker + 1}: {u.text}"
+        f"[{_short_clock(u.start)}–{_short_clock(u.end)}] {_speaker_label(u.speaker)}: {u.text}"
         for u in transcript.utterances
     )
+
+
+def _speaker_label(number: int) -> str:
+    return f"Говорящий {number + 1}"
 
 
 def _diarized_json(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> dict[str, Any]:
@@ -113,18 +117,30 @@ def _diarized_segment(index: int, utterance: Utterance) -> dict[str, Any]:
     return segment if utterance.emotion is None else {**segment, "emotion": utterance.emotion}
 
 
+def _cues(transcript: Transcript) -> list[tuple[int | None, Segment]]:
+    """Субтитры с номером говорящего; None — запрос к обычной модели."""
+    if transcript.utterances is None:
+        return [(None, cue) for cue in group_words(transcript.words or [])]
+    # INVARIANT: в одном субтитре не бывает слов двух говорящих, даже если реплика длится доли секунды.
+    # Why: метка в субтитре одна, и чужие слова были бы приписаны не тому человеку.
+    return [(u.speaker, cue) for u in transcript.utterances for cue in group_words(u.words)]
+
+
 def _srt(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> str:
-    cues = enumerate(group_words(transcript.words or []), 1)
-    return "".join(f"{i}\n{_interval(cue, ',')}\n{cue.text}\n\n" for i, cue in cues)
+    blocks = []
+    for i, (speaker, cue) in enumerate(_cues(transcript), 1):
+        mark = "" if speaker is None else f"{_speaker_label(speaker)}: "
+        blocks.append(f"{i}\n{_interval(cue, ',')}\n{mark}{cue.text}\n\n")
+    return "".join(blocks)
 
 
 def _vtt(transcript: Transcript, options: OutputOptions, info: dict[str, Any]) -> str:
-    # WHY: в WebVTT символы & и < начинают разметку, а строка с --> — новую реплику.
-    cues = (
-        f"{_interval(cue, '.')}\n{html.escape(cue.text, quote=False)}\n\n"
-        for cue in group_words(transcript.words or [])
-    )
-    return "WEBVTT\n\n" + "".join(cues)
+    blocks = []
+    for speaker, cue in _cues(transcript):
+        mark = "" if speaker is None else f"<v {_speaker_label(speaker)}>"
+        # WHY: в WebVTT символы & и < начинают разметку, а строка с --> — новую реплику.
+        blocks.append(f"{_interval(cue, '.')}\n{mark}{html.escape(cue.text, quote=False)}\n\n")
+    return "WEBVTT\n\n" + "".join(blocks)
 
 
 def _interval(cue: Segment, separator: str) -> str:

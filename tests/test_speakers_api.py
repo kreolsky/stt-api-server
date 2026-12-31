@@ -33,6 +33,7 @@ class FakeWorker:
     calls: list[dict] = []
     paths: list[Path] = []
     error: Exception | None = None
+    turns: list[Turn] = TURNS
 
     def __init__(self, build):
         self.build = build
@@ -45,7 +46,7 @@ class FakeWorker:
         assert pcm.path.exists()
         if self.error:
             raise self.error
-        return TURNS
+        return self.turns
 
 
 @pytest.fixture
@@ -100,6 +101,38 @@ def test_answers(client, wav, tmp_path):  # noqa: F811
     ] * 3
 
 
+def test_subtitles(client, wav):  # noqa: F811
+    c = client()
+    srt = _ask(c, wav, response_format="srt")
+    assert (srt.status_code, srt.headers["content-type"]) == (200, "text/plain; charset=utf-8")
+    assert srt.text == (
+        "1\n00:00:00,000 --> 00:00:01,200\nГоворящий 1: Раз, <два>.\n\n"
+        "2\n00:00:01,300 --> 00:00:02,000\nГоворящий 2: Три\n\n"
+    )
+    assert _ask(c, wav, response_format="vtt").text == (
+        "WEBVTT\n\n"
+        "00:00:00.000 --> 00:00:01.200\n<v Говорящий 1>Раз, &lt;два&gt;.\n\n"
+        "00:00:01.300 --> 00:00:02.000\n<v Говорящий 2>Три\n\n"
+    )
+
+
+def test_subtitle_ends_where_the_speaker_changes(client, wav, monkeypatch):  # noqa: F811
+    # Смена говорящего посреди предложения, пауза между словами 0,1 с.
+    monkeypatch.setattr(FakeWorker, "turns", [Turn(0.0, 0.65, "S1"), Turn(0.65, 2.0, "S0")])
+    c = client()
+    assert _ask(c, wav, response_format="srt").text == (
+        "1\n00:00:00,000 --> 00:00:00,600\nГоворящий 1: Раз,\n\n"
+        "2\n00:00:00,700 --> 00:00:01,200\nГоворящий 2: <два>.\n\n"
+        "3\n00:00:01,300 --> 00:00:02,000\nГоворящий 2: Три\n\n"
+    )
+    assert _ask(c, wav, response_format="vtt").text == (
+        "WEBVTT\n\n"
+        "00:00:00.000 --> 00:00:00.600\n<v Говорящий 1>Раз,\n\n"
+        "00:00:00.700 --> 00:00:01.200\n<v Говорящий 2>&lt;два&gt;.\n\n"
+        "00:00:01.300 --> 00:00:02.000\n<v Говорящий 2>Три\n\n"
+    )
+
+
 def test_async(client, wav):  # noqa: F811
     c = client()
     FakeWorker.gate.clear()
@@ -119,8 +152,6 @@ def test_counts(client, wav):  # noqa: F811
 
 REFUSED = [
     ({"response_format": "verbose_json"}, "response_format"),
-    ({"response_format": "srt"}, "response_format"),
-    ({"response_format": "vtt"}, "response_format"),
     ({"return_timestamps": "true"}, "return_timestamps"),
     ({"stream": "true"}, "stream"),
     ({"known_speaker_names": "Аня"}, "known_speaker_names"),
