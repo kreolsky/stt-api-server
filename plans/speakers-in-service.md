@@ -286,4 +286,4 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
 - 2027-01-01 · **Step 9 done**, on the user's word. Memory check first: 23.5 h after the start the parent is at 3249248 kB (was 3241876), the child at 1723628 (was 1723156); no restarts, no 5xx. At most 125 responses in that time.
   Removed: container `gigaam-speakers`, images `gigaam-speakers:latest` and `gigaam-speakers-base:cfd12085f377` (only a tag, the image stays as `whisper-api:pre-service-v2`), `~/gigaam-speakers` (identical to git), `pilots/gigaam-speakers/`,
   the provider `transcriber-speakers` (backup `config/.backups/providers.yaml.20270101-070019-pilot-removed`). Afterwards `rec1.m4a` on 5042: 200 in 3.5 s, 69 segments, 11 speakers, equal to the saved answer. The pilot is no longer a rollback.
-  Old stands and rollback images are left for the user to decide: `plans/BACKLOG.md`.
+  Then, on the user's word: containers `stt-phase4-old-1`, `stt-phase4-new-1`, images `stt-api-server:phase1`, `phase3`, `phase4`, `whisper-api:v3-rollback`, `pre-speakers`, `pre-service-v2`. The image rollbacks above no longer work. The rest: `plans/BACKLOG.md`.

@@ -16,7 +16,7 @@ ssh orange 'cd /home/text-generation/servers/whisper-api && \
   "pip install -q --root-user-action=ignore pytest httpx && python -m pytest tests -q -p no:cacheprovider"'
 ```
 
-Baseline 2026-12-31: `187 passed in 26.15s`. The container gets no GPU and loads no weights. The conda env `whisper-api` on
+Baseline 2027-01-01: `189 passed in 26.55s`. The container gets no GPU and loads no weights. The conda env `whisper-api` on
 orange is the old runtime: it cannot run this code.
 
 **Trap: this runs the code checked out ON THE SERVER, not your working tree.** Push and
@@ -28,7 +28,7 @@ On the Mac, before a push (needs `ffmpeg`; a venv outside the repo):
 ```bash
 python3.12 -m venv <venv>
 <venv>/bin/pip install pytest httpx numpy fastapi==0.170.5 uvicorn==0.58.0 python-multipart==0.0.37
-<venv>/bin/python -m pytest tests -q     # 182 passed, 6 skipped: no torch
+<venv>/bin/python -m pytest tests -q     # 183 passed, 6 skipped: no torch
 ruff check app/                          # lint
 ruff format --check app/                 # formatting (the hook normally handles this)
 ```
