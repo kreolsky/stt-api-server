@@ -1,6 +1,6 @@
 # Speaker separation inside the service
 
-**Date:** 2026-12-30 · **Size:** L, branch `feat/speakers` from `dev` · **Status:** approved by the user on 2026-12-30, in progress, see `## Progress`
+**Date:** 2026-12-30 · **Size:** L, branch `feat/speakers` from `dev` · **Status:** approved by the user on 2026-12-30, done on 2027-01-01, see `## Progress`
 
 ## Intent
 
@@ -283,3 +283,7 @@ Not proven by this: a real recording over an hour; accuracy of speakers (no manu
 - 2026-12-31 · **Pilot stopped, not removed**, on the user's word: only the service on 5042 stays. Before that: no requests to the pilot since step 8, no router model points at it.
   `docker stop gigaam-speakers` (exit code 137: it did not finish within 10 s). GPU 1: 17793 -> 15274 MiB. Then `rec1.m4a` on 5042 with `include[]=emotion`: 200 in 6.4 s, 69 segments, 11 speakers, 61 rated, segments equal to the saved answer.
   Rollback of step 8 now needs `docker start gigaam-speakers` first. **Left of step 9:** the container, its images, `~/gigaam-speakers`, the provider `transcriber-speakers`, `pilots/gigaam-speakers/`.
+- 2027-01-01 · **Step 9 done**, on the user's word. Memory check first: 23.5 h after the start the parent is at 3249248 kB (was 3241876), the child at 1723628 (was 1723156); no restarts, no 5xx. At most 125 responses in that time.
+  Removed: container `gigaam-speakers`, images `gigaam-speakers:latest` and `gigaam-speakers-base:cfd12085f377` (only a tag, the image stays as `whisper-api:pre-service-v2`), `~/gigaam-speakers` (identical to git), `pilots/gigaam-speakers/`,
+  the provider `transcriber-speakers` (backup `config/.backups/providers.yaml.20270101-070019-pilot-removed`). Afterwards `rec1.m4a` on 5042: 200 in 3.5 s, 69 segments, 11 speakers, equal to the saved answer. The pilot is no longer a rollback.
+  Old stands and rollback images are left for the user to decide: `plans/BACKLOG.md`.
