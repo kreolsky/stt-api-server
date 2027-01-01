@@ -48,7 +48,7 @@ if [[ "$NEW_ENV_CREATED" == true || "$UPDATE_ENV" == true ]]; then
     # Установка зависимостей из requirements.txt
     if [ -f "requirements.txt" ]; then
         echo "Установка зависимостей из requirements.txt"
-        if ! pip install --no-cache-dir -r requirements.txt; then
+        if ! pip install --no-cache-dir -r requirements.txt -c constraints.txt; then
             echo "Ошибка при установке зависимостей."
             exit 1
         fi

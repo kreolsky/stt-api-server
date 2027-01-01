@@ -1,9 +1,11 @@
 """HTTP-слой на настоящем uvicorn и ffmpeg, с бэкендом-заглушкой. Работают без torch."""
 
 import json
+import logging
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import textwrap
@@ -222,6 +224,25 @@ def test_other_errors_have_the_same_shape(start, wav):
         assert answer.status_code == status
         assert set(answer.json()["error"]) == {"message", "type", "param", "code"}
         assert "секрет" not in answer.text
+
+
+def test_refusal_reason_is_logged_once(start, caplog):
+    client = start()
+    caplog.set_level(logging.INFO, "app.errors")
+    junk = _post(client, b"text " * 100)
+    client.post(URL, data={"model": "нет\nтакой"}, files={"file": ("a.wav", b"x")})
+    # Клиент обещает больше, чем отправляет, и рвёт соединение.
+    with socket.create_connection((client.base_url.host, client.base_url.port)) as broken:
+        broken.sendall(
+            f"POST {URL} HTTP/1.1\r\nHost: x\r\nContent-Length: 5000\r\n"
+            "Content-Type: multipart/form-data; boundary=b\r\n\r\n--b\r\n".encode()
+        )
+    _wait_until(lambda: len(caplog.records) >= 3)
+    bad_file, bad_model, aborted = (record.getMessage() for record in caplog.records)
+    assert repr(junk.json()["error"]["message"]) in bad_file
+    assert f"размер запроса: {junk.request.headers['content-length']}" in bad_file
+    assert ": 404 " in bad_model and "\n" not in bad_model
+    assert "ClientDisconnect" in aborted and "размер запроса: 5000" in aborted
 
 
 def test_connection_survives_unexpected_error(start, wav):

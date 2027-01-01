@@ -63,8 +63,20 @@ def _body(status: int, message: str, param: str | None, code: str | None) -> dic
     return {"message": message, "type": kind, "param": param, "code": code}
 
 
-async def _respond(_: Request, error: Exception) -> JSONResponse:
-    return _response(error)
+async def _respond(request: Request, error: Exception) -> JSONResponse:
+    response = _response(error)
+    # WHY: %r — в тексте бывает ввод клиента, перенос строки в нём подделал бы запись лога.
+    # Причина нужна для оборванной загрузки: FastAPI прячет её за общим "error parsing the body".
+    logger.warning(
+        "%s %s: %s %r, причина: %r, размер запроса: %s",
+        request.method,
+        request.url.path,
+        response.status_code,
+        describe(error)[1]["message"],
+        error.__cause__,
+        request.headers.get("content-length", "не указан"),
+    )
+    return response
 
 
 def _response(error: Exception) -> JSONResponse:
